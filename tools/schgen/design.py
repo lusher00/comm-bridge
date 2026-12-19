@@ -1,0 +1,394 @@
+"""comm-bridge rev A - schematic description.
+Run: python3 design.py <outdir>
+
+Generated draft. Values marked REF or TUNE are placeholders that must be
+set from the named reference design or by measurement before ordering.
+Once the schematic is edited by hand in KiCad, stop regenerating it."""
+import sys, os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from kgen import *
+
+L_ = 'comm-bridge'
+FPDIR = '/usr/share/kicad/footprints'
+
+# ---------------------------------------------------------------- footprints
+R0402 = 'Resistor_SMD:R_0402_1005Metric'
+R0603 = 'Resistor_SMD:R_0603_1608Metric'
+C0402 = 'Capacitor_SMD:C_0402_1005Metric'
+C0603 = 'Capacitor_SMD:C_0603_1608Metric'
+C0805 = 'Capacitor_SMD:C_0805_2012Metric'
+C1210 = 'Capacitor_SMD:C_1210_3225Metric'
+L0402 = 'Inductor_SMD:L_0402_1005Metric'
+L0603 = 'Inductor_SMD:L_0603_1608Metric'
+L0805 = 'Inductor_SMD:L_0805_2012Metric'
+LED0603 = 'LED_SMD:LED_0603_1608Metric'
+MSTBA = 'Connector_Phoenix_MSTB:PhoenixContact_MSTBA_2,5_{n}-G-5,08_1x{n:02d}_P5.08mm_Horizontal'
+MC35 = 'Connector_Phoenix_MC:PhoenixContact_MC_1,5_{n}-G-3.5_1x{n:02d}_P3.50mm_Horizontal'
+SWPB = 'Button_Switch_SMD:SW_SPST_TL3342'
+TP5015 = 'TestPoint:TestPoint_Keystone_5015_Micro-Minature'
+TP5019 = 'TestPoint:TestPoint_Keystone_5019_Minature'
+PAD15 = 'TestPoint:TestPoint_Pad_D1.5mm'
+SMA = 'Connector_Coaxial:SMA_Amphenol_132289_EdgeMount'
+SJ = 'Jumper:SolderJumper-2_P1.3mm_Open_RoundedPad1.0x1.5mm'
+SJB = 'Jumper:SolderJumper-2_P1.3mm_Bridged_RoundedPad1.0x1.5mm'
+XTAL3225 = 'Crystal:Crystal_SMD_3225-4Pin_3.2x2.5mm'
+
+def R(ref, val, a, b, fp=R0603, **k): return Part(ref, 'Device:R', val, fp, {'1': a, '2': b}, **k)
+def C(ref, val, a, b, fp=C0603, **k): return Part(ref, 'Device:C', val, fp, {'1': a, '2': b}, **k)
+def Lx(ref, val, a, b, fp=L0402, **k): return Part(ref, 'Device:L', val, fp, {'1': a, '2': b}, **k)
+def FB(ref, val, a, b, fp=L0603, **k): return Part(ref, 'Device:FerriteBead_Small', val, fp, {'1': a, '2': b}, **k)
+def LED(ref, col, k_, a): return Part(ref, 'Device:LED', col, LED0603, {'1': k_, '2': a})
+def BTN(ref, val, a, b): return Part(ref, 'Switch:SW_Push', val, SWPB, {'1': a, '2': b})
+def TP(ref, net, fp=TP5015, val=None): return Part(ref, 'Connector:TestPoint', val or net, fp, {'1': net})
+def JP(ref, val, a, b, bridged=False):
+    return Part(ref, 'Jumper:SolderJumper_2_Bridged' if bridged else 'Jumper:SolderJumper_2_Open', val,
+                SJB if bridged else SJ, {'1': a, '2': b})
+def TERM(ref, val, n, nets, fp=MSTBA):
+    return Part(ref, f'Connector:Screw_Terminal_01x{n:02d}', val, fp.format(n=n), {str(i + 1): x for i, x in enumerate(nets)})
+
+# ---------------------------------------------------------------- custom symbols
+custom = dict([
+    make_ic(f'{L_}:PE4259', [('5', 'RFC', 'bidirectional'), None, ('4', 'CTRL', 'input'), ('6', 'VDD', 'power_in')],
+            [('1', 'RF1', 'bidirectional'), ('3', 'RF2', 'bidirectional'), None, ('2', 'GND', 'power_in')],
+            footprint='Package_TO_SOT_SMD:SOT-363_SC-70-6', desc='SPDT RF switch, single-pin control (pin 6 = VDD)'),
+    make_ic(f'{L_}:TCXO_4P', [('4', 'VCC', 'power_in'), ('1', 'GND', 'power_in'), ('2', 'GND', 'passive')],
+            [('3', 'OUT', 'output')], ref='Y',
+            footprint='Oscillator:Oscillator_SMD_Abracon_ASE-4Pin_3.2x2.5mm', desc='32 MHz clipped-sine TCXO'),
+])
+
+proj = Project('comm-bridge', 'A-draft1', custom)
+
+# ================================================================== POWER
+pw = Sheet('Power', 'power.kicad_sch', 'Power: 24 V input, 5 V and 3.3 V rails')
+pw.group('24 V input: fuse, reverse blocking, surge clamp', [
+    TERM('J101', '24V IN', 2, ['VIN_RAW', 'GND']),
+    Part('F101', 'Device:Fuse', '2A 125V fast', 'Fuse:Fuse_Littelfuse-NANO2-451_453', {'1': 'VIN_RAW', '2': 'VIN_F'}, mpn='0451002.MRL'),
+    Part('D101', 'Device:D_Schottky', 'B360A', 'Diode_SMD:D_SMA', {'2': 'VIN_F', '1': '+24V'}, note='Reverse polarity block, 60 V 3 A'),
+    Part('D102', 'Device:D_TVS', 'SMBJ33A', 'Diode_SMD:D_SMB', {'1': '+24V', '2': 'GND'}, note='Unidirectional, cathode to +24V. Clamp 53 V, below the 60 V buck rating'),
+    C('C101', '4.7uF 100V X7R', '+24V', 'GND', fp=C1210), C('C102', '4.7uF 100V X7R', '+24V', 'GND', fp=C1210),
+    C('C103', '100nF 100V', '+24V', 'GND', fp=C0805),
+    R('R110', '10k', '+24V', 'LED24_A'), LED('D104', 'green 24V', 'GND', 'LED24_A'),
+    TP('TP101', '+24V', TP5019),
+], note='24 V nominal industrial supply. Everything downstream of D101 is rated 60 V or more.')
+
+pw.group('5 V buck: TPS54360 (60 V, 3.5 A), 500 kHz', [
+    Part('U101', 'Regulator_Switching:TPS54360DDA', 'TPS54360BDDAR', 'Package_SO:TI_SO-PowerPAD-8_ThermalVias',
+         {'1': 'BUCK5_BOOT', '2': '+24V', '3': 'BUCK5_EN', '4': 'BUCK5_RT', '5': 'BUCK5_FB', '6': 'BUCK5_COMP',
+          '7': 'GND', '8': 'BUCK5_SW', '9': 'GND'}),
+    C('C104', '100nF 50V', 'BUCK5_BOOT', 'BUCK5_SW'),
+    Part('D103', 'Device:D_Schottky', 'B560C', 'Diode_SMD:D_SMC', {'1': 'BUCK5_SW', '2': 'GND'}, note='Catch diode, 60 V 5 A'),
+    Lx('L101', '10uH 4A shielded', 'BUCK5_SW', '+5V', fp='Inductor_SMD:L_Bourns_SRP7028A_7.3x6.6mm'),
+    C('C105', '22uF 25V X7R', '+5V', 'GND', fp=C1210), C('C106', '22uF 25V X7R', '+5V', 'GND', fp=C1210),
+    C('C107', '22uF 25V X7R', '+5V', 'GND', fp=C1210),
+    R('R101', '196k 1%', 'BUCK5_RT', 'GND', note='500 kHz'),
+    R('R102', '53.6k 1%', '+5V', 'BUCK5_FB'), R('R103', '10.2k 1%', 'BUCK5_FB', 'GND'),
+    R('R104', '13k', 'BUCK5_COMP', 'BUCK5_CZ'), C('C108', '4.7nF', 'BUCK5_CZ', 'GND'), C('C109', '47pF', 'BUCK5_COMP', 'GND'),
+    R('R105', '294k 1%', '+24V', 'BUCK5_EN'), R('R106', '43.2k 1%', 'BUCK5_EN', 'GND'),
+    R('R111', '1.5k', '+5V', 'LED5_A'), LED('D105', 'green 5V', 'GND', 'LED5_A'),
+    TP('TP102', '+5V'),
+], note='FB 0.8 V -> 5.0 V. UVLO on at about 9 V, off at about 8 V. CHECK: compensation R104/C108/C109 against the TPS54360B datasheet design example.')
+
+pw.group('3.3 V buck: TLV62569 (2 A), 1.5 MHz', [
+    Part('U102', 'Regulator_Switching:TLV62569DBV', 'TLV62569DBVR', 'Package_TO_SOT_SMD:SOT-23-5',
+         {'1': 'BUCK3_EN', '2': 'GND', '3': 'BUCK3_SW', '4': '+5V', '5': 'BUCK3_FB'}),
+    R('R107', '100k', '+5V', 'BUCK3_EN'),
+    C('C110', '10uF 16V', '+5V', 'GND', fp=C0805),
+    Lx('L102', '2.2uH 3A shielded', 'BUCK3_SW', '+3V3', fp='Inductor_SMD:L_Taiyo-Yuden_NR-40xx'),
+    C('C111', '22uF 10V', '+3V3', 'GND', fp=C0805), C('C112', '22uF 10V', '+3V3', 'GND', fp=C0805),
+    R('R108', '453k 1%', '+3V3', 'BUCK3_FB'), R('R109', '100k 1%', 'BUCK3_FB', 'GND'),
+    R('R112', '680', '+3V3', 'LED3_A'), LED('D106', 'green 3V3', 'GND', 'LED3_A'),
+    TP('TP103', '+3V3'),
+], note='FB 0.6 V -> 3.32 V.')
+
+pw.group('Ground test points (one per corner) and mounting holes', [
+    TP('TP104', 'GND', TP5019), TP('TP105', 'GND', TP5019), TP('TP106', 'GND', TP5019), TP('TP107', 'GND', TP5019),
+] + [Part(f'H{i}', 'Mechanical:MountingHole', 'M3 board' if i <= 4 else 'M3 lid', 'MountingHole:MountingHole_3.2mm_M3', {}) for i in range(1, 9)],
+    note='H1-H4 mount the board. H5-H8 are a separate set for an enclosure lid.')
+
+# ================================================================== MCU + 2.4 GHz
+mc = Sheet('MCU', 'mcu.kicad_sch', 'ESP32-S3FN8, 2.4 GHz RF, status LED')
+mc.group('ESP32-S3FN8 (8 MB flash in package)', [
+    Part('U201', 'MCU_Espressif:ESP32-S3', 'ESP32-S3FN8', 'Package_DFN_QFN:QFN-56-1EP_7x7mm_P0.4mm_EP4x4mm', {
+        '1': 'RF_CHIP', '2': 'VDD3P3_RF', '4': 'EN', '5': 'BOOT',
+        '6': 'MB_AN', '7': 'MB_PWM', '8': 'GPIO3_SPARE', '9': 'MB_INT', '10': 'MB_RST', '11': 'MB_CS',
+        '12': 'EXP_SCK', '13': 'EXP_MOSI', '14': 'EXP_MISO', '15': 'EXP_CS2',
+        '16': 'SPI_MOSI', '17': 'SPI_SCK', '18': 'SPI_MISO', '19': 'ETH_CS',
+        '20': '+3V3', '21': 'ETH_INT', '22': 'SD_CS', '23': 'I2C_SDA', '24': 'I2C_SCL',
+        '25': 'USB_DN', '26': 'USB_DP', '27': 'LED_DIN', '28': 'EXP_IO', '29': 'VDD_SPI',
+        '30': 'NC', '31': 'NC', '32': 'NC', '33': 'NC', '34': 'NC', '35': 'NC',
+        '36': 'GPIO48_SPARE', '37': 'MB_RX', '38': 'LORA_NSS', '39': 'LORA_BUSY', '40': 'LORA_DIO1', '41': 'LORA_NRST',
+        '42': 'CAN_TX', '43': 'CAN_RX', '44': 'RS485_TX', '45': 'RS485_RX', '46': '+3V3', '47': 'RS485_DE',
+        '48': 'MB_TX', '49': 'RS232_TX', '50': 'RS232_RX', '51': 'GPIO45_SPARE', '52': 'GPIO46_SPARE',
+        '53': 'XTAL_N', '54': 'XTAL_P', '55': '+3V3', '57': 'GND'},
+        note='Pins 30-35 go to the in-package flash and stay unconnected'),
+    Lx('L201', '2.0nH', '+3V3', 'VDD3P3_RF'), C('C201', '10uF', 'VDD3P3_RF', 'GND', fp=C0603),
+    C('C202', '100nF', 'VDD3P3_RF', 'GND', fp=C0402),
+    C('C203', '100nF', '+3V3', 'GND', fp=C0402), C('C204', '1uF', '+3V3', 'GND', fp=C0402),
+    C('C205', '100nF', '+3V3', 'GND', fp=C0402), C('C206', '100nF', '+3V3', 'GND', fp=C0402),
+    C('C207', '1uF', 'VDD_SPI', 'GND', fp=C0402), C('C208', '100nF', 'VDD_SPI', 'GND', fp=C0402),
+    C('C209', '10uF', '+3V3', 'GND', fp=C0603),
+    R('R201', '10k', '+3V3', 'EN'), C('C210', '1uF', 'EN', 'GND', fp=C0402), BTN('SW201', 'RESET', 'EN', 'GND'),
+    R('R202', '10k', '+3V3', 'BOOT'), BTN('SW202', 'BOOT', 'BOOT', 'GND'),
+    R('R205', '2.2k', '+3V3', 'I2C_SDA'), R('R206', '2.2k', '+3V3', 'I2C_SCL'),
+], note='GPIO map is in docs/pinmap.md. Strapping pins GPIO3, GPIO45, GPIO46 are left on test pads only. CHECK: supply filter and decoupling against the Espressif ESP32-S3 reference schematic.')
+
+mc.group('40 MHz crystal', [
+    Part('Y201', 'Device:Crystal_GND24', '40MHz 10ppm', XTAL3225, {'1': 'XTAL_P_X', '2': 'GND', '3': 'XTAL_N', '4': 'GND'}),
+    Lx('L202', '24nH', 'XTAL_P', 'XTAL_P_X', note='Series part on XTAL_P per Espressif; final value by test'),
+    C('C211', 'TUNE (CL)', 'XTAL_P_X', 'GND', fp=C0402), C('C212', 'TUNE (CL)', 'XTAL_N', 'GND', fp=C0402),
+], note='Load capacitors follow the chosen crystal: C = 2 x (CL - stray).')
+
+mc.group('2.4 GHz RF: chip match, path selector, antenna match, PCB antenna', [
+    C('C213', 'TUNE (DNP)', 'RF_CHIP', 'GND', fp=C0402, dnp=True),
+    Lx('L203', 'TUNE (0R)', 'RF_CHIP', 'RF_50'),
+    C('C214', 'TUNE (DNP)', 'RF_50', 'GND', fp=C0402, dnp=True),
+    R('R203', '0R', 'RF_50', 'RF_ANT_M', fp=R0402, note='Fit for antenna'),
+    R('R204', '0R', 'RF_50', 'RF_TEST', fp=R0402, dnp=True, note='Fit instead of R203 for conducted test. Shares the RF_50 pad with R203'),
+    Part('J201', 'Connector:Conn_Coaxial', 'U.FL', 'Connector_Coaxial:U.FL_Hirose_U.FL-R-SMT-1_Vertical', {'1': 'RF_TEST', '2': 'GND'}),
+    C('C215', 'TUNE (DNP)', 'RF_ANT_M', 'GND', fp=C0402, dnp=True),
+    Lx('L204', 'TUNE (0R)', 'RF_ANT_M', 'RF_FEED'),
+    C('C216', 'TUNE (DNP)', 'RF_FEED', 'GND', fp=C0402, dnp=True),
+    Part('D201', 'Device:D_TVS', 'ESD 0.2pF (DNP)', 'Diode_SMD:D_0402_1005Metric', {'1': 'RF_FEED', '2': 'GND'}, dnp=True),
+    Part('AE201', 'Device:Antenna_Shield', 'IFA 2.4GHz', 'RF_Antenna:Texas_SWRA117D_2.4GHz_Right', {'1': 'RF_FEED', '2': 'GND'},
+         note='TI SWRA117D inverted-F. No copper on any layer under it'),
+], note='All RF traces 50 ohm microstrip on L1 over solid L2 ground. Matching parts are 0402 so they can be changed by hand during VNA tuning. Start: series parts 0R, shunt parts not fitted.')
+
+mc.group('Status LED (addressable RGB, 5 V with level shift)', [
+    Part('U202', '74xGxx:74AHCT1G125', '74AHCT1G125', 'Package_TO_SOT_SMD:SOT-23-5',
+         {'1': 'GND', '2': 'LED_DIN', '3': 'GND', '4': 'LED_DIN_5V', '5': '+5V'}),
+    C('C217', '100nF', '+5V', 'GND', fp=C0402),
+    Part('D202', 'LED:WS2812B-2020', 'WS2812B-2020', 'LED_SMD:LED_WS2812B-2020_PLCC4_2.0x2.0mm',
+         {'1': 'NC', '2': 'GND', '3': 'LED_DIN_5V', '4': '+5V'}),
+    C('C218', '100nF', '+5V', 'GND', fp=C0402),
+])
+
+mc.group('Spare and strapping pins on pads', [
+    TP('TP201', 'GPIO3_SPARE', PAD15), TP('TP202', 'GPIO45_SPARE', PAD15), TP('TP203', 'GPIO46_SPARE', PAD15),
+    TP('TP204', 'EN'), TP('TP205', 'SPI_SCK'), TP('TP206', 'EXP_SCK'),
+])
+
+# ================================================================== LoRa
+lo = Sheet('LoRa', 'lora.kicad_sch', 'SX1262 915 MHz')
+lo.group('SX1262 with TCXO and DC-DC', [
+    Part('U301', 'RF:SX1262IMLTRT', 'SX1262IMLTRT', 'Package_DFN_QFN:QFN-24-1EP_4x4mm_P0.5mm_EP2.6x2.6mm', {
+        '1': '+3V3_LORA', '2': 'GND', '3': 'LORA_XTA', '4': 'NC', '6': 'LORA_TCXO_V', '7': 'LORA_VREG',
+        '9': 'LORA_DCC', '10': '+3V3_LORA', '11': '+3V3_LORA', '12': 'LORA_TXEN', '13': 'LORA_DIO1',
+        '14': 'LORA_BUSY', '15': 'LORA_NRST', '16': 'SPI_MISO', '17': 'SPI_MOSI', '18': 'SPI_SCK', '19': 'LORA_NSS',
+        '21': 'LORA_RFI_P', '22': 'LORA_RFI_N', '23': 'LORA_RFO', '24': 'LORA_VR_PA'},
+        note='SX1262: VDD_IN ties to VBAT. DIO2 drives the RF switch, DIO3 powers the TCXO'),
+    FB('FB301', '600R@100MHz', '+3V3', '+3V3_LORA'),
+    C('C301', '10uF', '+3V3_LORA', 'GND', fp=C0603), C('C302', '100nF', '+3V3_LORA', 'GND', fp=C0402),
+    C('C303', '100nF', '+3V3_LORA', 'GND', fp=C0402),
+    Lx('L301', '15uH', 'LORA_DCC', 'LORA_VREG', fp=L0805), C('C304', '470nF', 'LORA_VREG', 'GND', fp=C0402),
+    Part('Y301', f'{L_}:TCXO_4P', '32MHz TCXO', 'Oscillator:Oscillator_SMD_Abracon_ASE-4Pin_3.2x2.5mm',
+         {'1': 'GND', '2': 'GND', '3': 'LORA_TCXO_OUT', '4': 'LORA_TCXO_V'}, note='CHECK pinout and footprint against the chosen TCXO'),
+    C('C305', '100nF', 'LORA_TCXO_V', 'GND', fp=C0402),
+    R('R301', '220', 'LORA_TCXO_OUT', 'LORA_TCXO_R', fp=R0402), C('C306', '10pF', 'LORA_TCXO_R', 'LORA_XTA', fp=C0402),
+    R('R302', '10k', '+3V3', 'LORA_NSS', fp=R0402),
+], note='TCXO feeds XTA through 220 ohm and 10 pF (SX1262 datasheet). XTB is left open.')
+
+lo.group('Transmit path: PA supply choke, match and harmonic filter', [
+    Lx('L302', 'REF', 'LORA_VR_PA', 'LORA_RFO', note='PA choke'),
+    C('C307', 'REF', 'LORA_VR_PA', 'GND', fp=C0402),
+    Lx('L303', 'REF', 'LORA_RFO', 'LTX1'), C('C308', 'REF', 'LTX1', 'GND', fp=C0402),
+    Lx('L304', 'REF', 'LTX1', 'LTX2'), C('C309', 'REF', 'LTX2', 'GND', fp=C0402),
+    Lx('L305', 'REF', 'LTX2', 'LTX3'), C('C310', 'REF', 'LTX3', 'GND', fp=C0402),
+    C('C311', 'REF', 'LTX3', 'LORA_SW_TX', fp=C0402),
+], note='REF = value and exact topology from Semtech reference design PCB_E428V03A (SX1262, 902-928 MHz). This ladder has a footprint for each element of that design. NOT YET FILLED IN.')
+
+lo.group('Receive path: match and balun', [
+    C('C312', 'REF', 'LORA_SW_RX', 'LRX1', fp=C0402),
+    Lx('L306', 'REF', 'LRX1', 'GND'),
+    Lx('L307', 'REF', 'LRX1', 'LORA_RFI_P'),
+    Lx('L308', 'REF', 'LORA_RFI_P', 'LORA_RFI_N'),
+    C('C313', 'REF', 'LORA_RFI_N', 'GND', fp=C0402),
+], note='REF as above. NOT YET FILLED IN.')
+
+lo.group('RF switch and antenna port', [
+    Part('U302', f'{L_}:PE4259', 'PE4259', 'Package_TO_SOT_SMD:SOT-363_SC-70-6',
+         {'1': 'LORA_SW_TX', '2': 'GND', '3': 'LORA_SW_RX', '4': 'LORA_SW_CTRL', '5': 'LORA_SW_ANT', '6': 'LORA_SW_VDD'},
+         note='CHECK: which of RF1/RF2 is selected when CTRL is high, against the Semtech reference'),
+    R('R303', '100', 'LORA_TXEN', 'LORA_SW_CTRL', fp=R0402), C('C314', '1nF', 'LORA_SW_CTRL', 'GND', fp=C0402),
+    R('R304', '100', '+3V3_LORA', 'LORA_SW_VDD', fp=R0402), C('C315', '1nF', 'LORA_SW_VDD', 'GND', fp=C0402),
+    C('C316', 'REF', 'LORA_SW_ANT', 'LANT1', fp=C0402, note='DC block'),
+    C('C317', 'TUNE (DNP)', 'LANT1', 'GND', fp=C0402, dnp=True),
+    Lx('L309', 'TUNE (0R)', 'LANT1', 'LORA_ANT'),
+    C('C318', 'TUNE (DNP)', 'LORA_ANT', 'GND', fp=C0402, dnp=True),
+    Part('J301', 'Connector:Conn_Coaxial', 'SMA 915MHz', SMA, {'1': 'LORA_ANT', '2': 'GND'}),
+])
+
+# ================================================================== USB, Ethernet, microSD
+et = Sheet('Network', 'network.kicad_sch', 'USB, Ethernet (W5500), microSD')
+et.group('USB-C (device)', [
+    Part('J401', 'Connector:USB_C_Receptacle_USB2.0_16P', 'USB-C', 'Connector_USB:USB_C_Receptacle_HRO_TYPE-C-31-M-12',
+         {'A1': 'GND', 'A4': 'VBUS', 'A5': 'USB_CC1', 'A6': 'USB_DP_C', 'A7': 'USB_DN_C', 'A8': 'NC',
+          'B5': 'USB_CC2', 'B6': 'USB_DP_C', 'B7': 'USB_DN_C', 'B8': 'NC', 'S1': 'USB_SHIELD'}),
+    R('R401', '5.1k', 'USB_CC1', 'GND'), R('R402', '5.1k', 'USB_CC2', 'GND'),
+    R('R403', '1M', 'USB_SHIELD', 'GND'), C('C401', '4.7nF 100V', 'USB_SHIELD', 'GND'),
+    Part('U401', 'Power_Protection:USBLC6-2SC6', 'USBLC6-2SC6', 'Package_TO_SOT_SMD:SOT-23-6',
+         {'1': 'USB_DP_C', '6': 'USB_DP', '3': 'USB_DN_C', '4': 'USB_DN', '2': 'GND', '5': 'VBUS'}),
+    C('C402', '100nF', 'VBUS', 'GND'),
+    TP('TP401', 'VBUS', PAD15),
+], note='VBUS does not power the board. USB D+/D- routed as a 90 ohm pair.')
+
+et.group('Ethernet: W5500', [
+    Part('U402', 'Interface_Ethernet:W5500', 'W5500', 'Package_QFP:LQFP-48_7x7mm_P0.5mm', {
+        '1': 'ETH_TXN', '2': 'ETH_TXP', '3': 'GND', '4': 'ETH_AVDD', '5': 'ETH_RXN', '6': 'ETH_RXP',
+        '10': 'ETH_EXRES', '18': 'NC', '20': 'ETH_TOCAP', '22': 'ETH_1V2', '23': 'GND',
+        '24': 'NC', '25': 'ETH_LINKLED', '26': 'NC', '27': 'ETH_ACTLED', '28': '+3V3', '29': 'GND',
+        '30': 'ETH_XI', '31': 'ETH_XO', '32': 'ETH_CS', '33': 'SPI_SCK', '34': 'SPI_MISO', '35': 'SPI_MOSI',
+        '36': 'ETH_INT', '37': 'EN', '38': 'GND', '39': 'GND', '40': 'GND', '41': 'GND', '42': 'GND',
+        '43': 'ETH_PMODE2', '44': 'ETH_PMODE1', '45': 'ETH_PMODE0'},
+        note='Reset tied to the system EN net'),
+    FB('FB401', '600R@100MHz', '+3V3', 'ETH_AVDD'),
+    C('C403', '10uF', 'ETH_AVDD', 'GND', fp=C0603),
+    C('C404', '100nF', 'ETH_AVDD', 'GND', fp=C0402), C('C405', '100nF', 'ETH_AVDD', 'GND', fp=C0402),
+    C('C406', '100nF', 'ETH_AVDD', 'GND', fp=C0402), C('C407', '100nF', 'ETH_AVDD', 'GND', fp=C0402),
+    C('C408', '100nF', 'ETH_AVDD', 'GND', fp=C0402), C('C409', '100nF', '+3V3', 'GND', fp=C0402),
+    R('R404', '12.4k 1%', 'ETH_EXRES', 'GND', fp=R0402),
+    C('C410', '4.7uF', 'ETH_TOCAP', 'GND', fp=C0603), C('C411', '10nF', 'ETH_1V2', 'GND', fp=C0402),
+    R('R405', '10k', '+3V3', 'ETH_PMODE2', fp=R0402), R('R406', '10k', '+3V3', 'ETH_PMODE1', fp=R0402),
+    R('R407', '10k', '+3V3', 'ETH_PMODE0', fp=R0402),
+    R('R408', '10k', '+3V3', 'ETH_CS', fp=R0402), R('R409', '10k', '+3V3', 'ETH_INT', fp=R0402),
+    Part('Y401', 'Device:Crystal_GND24', '25MHz', XTAL3225, {'1': 'ETH_XI', '2': 'GND', '3': 'ETH_XO', '4': 'GND'}),
+    R('R410', '1M', 'ETH_XI', 'ETH_XO', fp=R0402),
+    C('C412', '18pF', 'ETH_XI', 'GND', fp=C0402), C('C413', '18pF', 'ETH_XO', 'GND', fp=C0402),
+], note='PMODE all high = auto-negotiation. CHECK every value here against the WIZnet W5500 reference schematic.')
+
+et.group('Ethernet: line network and jack', [
+    R('R411', 'REF', 'ETH_TXP', 'ETH_TCT', fp=R0402), R('R412', 'REF', 'ETH_TXN', 'ETH_TCT', fp=R0402),
+    C('C414', 'REF', 'ETH_TCT', 'GND', fp=C0402), R('R413', 'REF', 'ETH_AVDD', 'ETH_TCT', fp=R0402),
+    C('C415', 'REF', 'ETH_RXP', 'ETH_RXP_J', fp=C0402), C('C416', 'REF', 'ETH_RXN', 'ETH_RXN_J', fp=C0402),
+    R('R414', 'REF', 'ETH_RXP_J', 'ETH_RXCM', fp=R0402), R('R415', 'REF', 'ETH_RXN_J', 'ETH_RXCM', fp=R0402),
+    C('C417', 'REF', 'ETH_RXCM', 'GND', fp=C0402),
+    R('R416', 'REF', 'ETH_RXP', 'ETH_RXN', fp=R0402),
+    C('C418', 'REF', 'ETH_RCT', 'GND', fp=C0402),
+    Part('J403', 'Connector:RJ45_Hanrun_HR911105A_Horizontal', 'HR911105A', 'Connector_RJ:RJ45_Hanrun_HR911105A_Horizontal',
+         {'1': 'ETH_TXP', '2': 'ETH_TXN', '3': 'ETH_RXP_J', '4': 'ETH_TCT', '5': 'ETH_RCT', '6': 'ETH_RXN_J',
+          '8': 'ETH_CHASSIS', '9': 'ETH_LEDG_A', '10': 'ETH_LINKLED', '11': 'ETH_ACTLED', '12': 'ETH_LEDY_A', 'SH': 'ETH_CHASSIS'},
+         note='CHECK LED pin order (9/10 green, 11/12 yellow) against the HR911105A datasheet'),
+    R('R417', '330', '+3V3', 'ETH_LEDG_A', fp=R0402), R('R418', '330', '+3V3', 'ETH_LEDY_A', fp=R0402),
+    R('R419', '1M', 'ETH_CHASSIS', 'GND'), C('C419', '1nF 2kV', 'ETH_CHASSIS', 'GND', fp='Capacitor_SMD:C_1206_3216Metric'),
+], note='REF = values from the WIZnet W5500 reference schematic for a jack with centre taps. NOT YET FILLED IN. TX and RX pairs routed as 100 ohm differential.')
+
+et.group('microSD (SPI mode)', [
+    Part('J402', 'Connector:Micro_SD_Card_Det_Hirose_DM3AT', 'microSD', 'Connector_Card:microSD_HC_Hirose_DM3AT-SF-PEJM5',
+         {'1': 'SD_DAT2', '2': 'SD_CS', '3': 'SPI_MOSI', '4': '+3V3', '5': 'SPI_SCK', '6': 'GND', '7': 'SPI_MISO',
+          '8': 'SD_DAT1', '9': 'NC', '10': 'NC', '11': 'GND'}),
+    R('R420', '47k', '+3V3', 'SD_DAT2', fp=R0402), R('R421', '47k', '+3V3', 'SD_DAT1', fp=R0402),
+    R('R422', '10k', '+3V3', 'SD_CS', fp=R0402),
+    C('C420', '10uF', '+3V3', 'GND', fp=C0603), C('C421', '100nF', '+3V3', 'GND', fp=C0402),
+])
+
+# ================================================================== field buses
+fb = Sheet('Buses', 'buses.kicad_sch', 'CAN, isolated RS-485/422, RS-232')
+fb.group('CAN (SN65HVD230), Robust IO J4 pinout', [
+    Part('U501', 'Interface_CAN_LIN:SN65HVD230', 'SN65HVD230DR', 'Package_SO:SOIC-8_3.9x4.9mm_P1.27mm',
+         {'1': 'CAN_TX', '2': 'GND', '3': '+3V3', '4': 'CAN_RX', '5': 'NC', '6': 'CANL', '7': 'CANH', '8': 'CAN_RS'}),
+    C('C501', '100nF', '+3V3', 'GND'),
+    R('R501', '10k', 'CAN_RS', 'GND', note='Slope control. 0R for full speed'),
+    Part('D501', 'Power_Protection:NUP2105L', 'NUP2105L', 'Package_TO_SOT_SMD:SOT-23', {'1': 'CANH', '2': 'CANL', '3': 'GND'}),
+    R('R502', '120', 'CANH', 'CAN_TERM'), JP('JP501', 'CAN TERM', 'CAN_TERM', 'CANL'),
+    TERM('J501', 'CAN A', 4, ['CANH', 'CANL', 'CAN_VBUS', 'GND']),
+    TERM('J502', 'CAN B', 4, ['CANH', 'CANL', 'CAN_VBUS', 'GND']),
+    JP('JP502', 'CAN +V = 5V', 'CAN_VBUS', '+5V'),
+    TP('TP501', 'CAN_TX'), TP('TP502', 'CAN_RX'),
+], note='Pin 1 CANH, 2 CANL, 3 +V, 4 GND, as Robust IO J4. +V passes between J501 and J502; JP502 joins it to this board 5 V rail only if wanted.')
+
+fb.group('RS-485 / RS-422, isolated (ADM2587E)', [
+    Part('U502', 'Interface_UART:ADM2587E', 'ADM2587EBRWZ', 'Package_SO:SOIC-20W_7.5x12.8mm_P1.27mm', {
+        '1': 'GND', '2': '+3V3', '3': 'GND', '4': 'RS485_RX', '5': 'GND', '6': 'RS485_DE', '7': 'RS485_TX',
+        '8': '+3V3', '9': 'GND', '10': 'GND', '11': 'ISO_GND', '12': 'VISO', '13': 'RS485_Y', '14': 'ISO_GND',
+        '15': 'RS485_Z', '16': 'ISO_GND', '17': 'RS485_B', '18': 'RS485_A', '19': 'VISO', '20': 'ISO_GND'},
+        note='Receiver always enabled (RE low). No copper under the part on any layer'),
+    C('C502', '100nF', '+3V3', 'GND', fp=C0402), C('C503', '10nF', '+3V3', 'GND', fp=C0402),
+    C('C504', '10uF', '+3V3', 'GND', fp=C0805), C('C505', '100nF', '+3V3', 'GND', fp=C0402),
+    C('C506', '10uF', 'VISO', 'ISO_GND', fp=C0805), C('C507', '100nF', 'VISO', 'ISO_GND', fp=C0402),
+    C('C508', '100nF', 'VISO', 'ISO_GND', fp=C0402), C('C509', '10nF', 'VISO', 'ISO_GND', fp=C0402),
+    R('R503', '10k', 'RS485_DE', 'GND', note='Driver off until firmware enables it'),
+    JP('JP503', '2-WIRE A=Y', 'RS485_A', 'RS485_Y', bridged=True), JP('JP504', '2-WIRE B=Z', 'RS485_B', 'RS485_Z', bridged=True),
+    R('R504', '120', 'RS485_A', 'RS485_TA'), JP('JP505', 'TERM A-B', 'RS485_TA', 'RS485_B'),
+    R('R505', '120', 'RS485_Y', 'RS485_TY'), JP('JP506', 'TERM Y-Z', 'RS485_TY', 'RS485_Z'),
+    R('R506', '680', 'VISO', 'RS485_BP'), JP('JP507', 'BIAS A', 'RS485_BP', 'RS485_A'),
+    R('R507', '680', 'ISO_GND', 'RS485_BN'), JP('JP508', 'BIAS B', 'RS485_BN', 'RS485_B'),
+    Part('D502', 'Diode:SM712_SOT23', 'SM712', 'Package_TO_SOT_SMD:SOT-23', {'1': 'RS485_A', '2': 'RS485_B', '3': 'ISO_GND'}),
+    Part('D503', 'Diode:SM712_SOT23', 'SM712', 'Package_TO_SOT_SMD:SOT-23', {'1': 'RS485_Y', '2': 'RS485_Z', '3': 'ISO_GND'}),
+    TERM('J503', 'RS-485/422', 5, ['RS485_A', 'RS485_B', 'RS485_Y', 'RS485_Z', 'ISO_GND'], fp=MC35),
+    TP('TP503', 'RS485_TX'), TP('TP504', 'RS485_RX'),
+], note='Default is 2-wire RS-485 (JP503, JP504 bridged). Cut both for RS-422 / 4-wire. Decoupling per the ADM2587E datasheet, CHECK placement rules in ADI AN-0971 (isolated supply emissions).')
+
+fb.group('RS-232 (MAX3232E)', [
+    Part('U503', 'Interface_UART:MAX3232', 'MAX3232EIPWR', 'Package_SO:TSSOP-16_4.4x5mm_P0.65mm', {
+        '1': 'RS232_C1P', '3': 'RS232_C1N', '4': 'RS232_C2P', '5': 'RS232_C2N', '2': 'RS232_VP', '6': 'RS232_VN',
+        '16': '+3V3', '15': 'GND', '11': 'RS232_TX', '14': 'RS232_TXD', '13': 'RS232_RXD', '12': 'RS232_RX_T',
+        '10': 'GND', '7': 'NC', '8': 'NC', '9': 'NC'}),
+    C('C510', '100nF', 'RS232_C1P', 'RS232_C1N'), C('C511', '100nF', 'RS232_C2P', 'RS232_C2N'),
+    C('C512', '100nF', 'RS232_VP', 'GND'), C('C513', '100nF', 'RS232_VN', 'GND'), C('C514', '100nF', '+3V3', 'GND'),
+    R('R508', '1k', 'RS232_RX_T', 'RS232_RX', note='Lets a bring-up UART on the pogo pad override the transceiver'),
+    TERM('J504', 'RS-232', 3, ['RS232_TXD', 'RS232_RXD', 'GND'], fp=MC35),
+    TP('TP505', 'RS232_TX'), TP('TP506', 'RS232_RX'),
+], note='RS232_TX/RX are GPIO43/44 (UART0). The boot ROM prints on this port at reset.')
+
+# ================================================================== expansion + test
+ex = Sheet('Expansion', 'expansion.kicad_sch', 'mikroBUS, Qwiic, header, pogo pads')
+ex.group('Expansion SPI series resistors', [
+    R('R601', '33', 'EXP_SCK', 'EXP_SCK_R', fp=R0402), R('R602', '33', 'EXP_MOSI', 'EXP_MOSI_R', fp=R0402),
+    R('R603', '33', 'EXP_MISO', 'EXP_MISO_R', fp=R0402),
+    R('R604', '10k', '+3V3', 'MB_CS', fp=R0402), R('R605', '10k', '+3V3', 'EXP_CS2', fp=R0402),
+])
+ex.group('mikroBUS socket', [
+    Part('J601', 'Connector_Generic:Conn_01x08', 'mikroBUS L', 'Connector_PinSocket_2.54mm:PinSocket_1x08_P2.54mm_Vertical',
+         {'1': 'MB_AN', '2': 'MB_RST', '3': 'MB_CS', '4': 'EXP_SCK_R', '5': 'EXP_MISO_R', '6': 'EXP_MOSI_R', '7': '+3V3', '8': 'GND'}),
+    Part('J602', 'Connector_Generic:Conn_01x08', 'mikroBUS R', 'Connector_PinSocket_2.54mm:PinSocket_1x08_P2.54mm_Vertical',
+         {'1': 'MB_PWM', '2': 'MB_INT', '3': 'MB_RX', '4': 'MB_TX', '5': 'I2C_SCL', '6': 'I2C_SDA', '7': '+5V', '8': 'GND'}),
+    C('C601', '100nF', '+3V3', 'GND'), C('C602', '100nF', '+5V', 'GND'),
+    TP('TP601', 'MB_TX'), TP('TP602', 'MB_RX'),
+], note='Rows 22.86 mm apart per the mikroBUS standard.')
+ex.group('Qwiic and expansion header', [
+    Part('J603', 'Connector_Generic_MountingPin:Conn_01x04_MountingPin', 'Qwiic', 'Connector_JST:JST_SH_SM04B-SRSS-TB_1x04-1MP_P1.00mm_Horizontal',
+         {'1': 'GND', '2': '+3V3', '3': 'I2C_SDA', '4': 'I2C_SCL', 'MP': 'GND'}),
+    Part('J604', 'Connector_Generic:Conn_02x07_Odd_Even', 'EXP', 'Connector_PinHeader_2.54mm:PinHeader_2x07_P2.54mm_Vertical',
+         {'1': '+3V3', '2': '+5V', '3': 'GND', '4': 'GND', '5': 'EXP_SCK_R', '6': 'EXP_MOSI_R', '7': 'EXP_MISO_R',
+          '8': 'EXP_CS2', '9': 'I2C_SDA', '10': 'I2C_SCL', '11': 'EXP_IO', '12': 'GPIO48_SPARE', '13': 'GND', '14': 'GND'}),
+])
+ex.group('Bottom-side pogo pads (bring-up fixture)', [
+    TP('TP611', 'USB_DP', PAD15), TP('TP612', 'USB_DN', PAD15), TP('TP613', 'EN', PAD15), TP('TP614', 'BOOT', PAD15),
+    TP('TP615', 'RS232_TX', PAD15, 'U0TXD'), TP('TP616', 'RS232_RX', PAD15, 'U0RXD'),
+    TP('TP617', '+24V', PAD15), TP('TP618', '+5V', PAD15), TP('TP619', '+3V3', PAD15), TP('TP620', 'GND', PAD15),
+])
+
+# ================================================================== coupon
+cp = Sheet('Coupon', 'coupon.kicad_sch', 'Breakaway impedance test coupon', paper='A4')
+lines = [('COUP1', '0.30mm 50mm'), ('COUP2', '0.35mm 50mm'), ('COUP3', '0.40mm 50mm'),
+         ('COUP4', '0.35mm 100mm'), ('COUP5', 'CPWG 50mm'), ('COUP6', '0.35mm 50mm no mask')]
+parts = []
+for i, (net, val) in enumerate(lines):
+    parts += [Part(f'J7{2*i+1:02d}', 'Connector:Conn_Coaxial', val, SMA, {'1': net, '2': 'GND'}),
+              Part(f'J7{2*i+2:02d}', 'Connector:Conn_Coaxial', val, SMA, {'1': net, '2': 'GND'})]
+cp.group('Through lines, SMA edge-launch at each end', parts,
+         note='Geometry in docs/stackup.md. Fit SMA connectors only on the lines being measured.')
+
+proj.sheets = [pw, mc, lo, et, fb, ex, cp]
+proj.root_notes = [
+    'comm-bridge rev A draft 1 (2026-12-19). ESP32-S3FN8 bridge: CAN, isolated RS-485/422, RS-232 to Ethernet, Wi-Fi, BLE, LoRa, USB.',
+    'Expansion: mikroBUS, Qwiic, SPI/I2C header. Storage: microSD.',
+    'Isolated domain: ISO_GND / VISO (RS-485 field side). Everything else is logic GND.',
+    'Values marked REF come from a named reference design and are not filled in yet. Values marked TUNE are set by measurement.',
+    'Notes starting CHECK list what must be verified against a datasheet before ordering.',
+]
+
+def fp_missing():
+    out = []
+    for s, p in proj.all_parts():
+        if not p.fp: out.append(f'{p.ref}: no footprint'); continue
+        lib, name = p.fp.split(':')
+        if not os.path.exists(f'{FPDIR}/{lib}.pretty/{name}.kicad_mod'):
+            out.append(f'{p.ref}: footprint not found: {p.fp}')
+    return out
+
+if __name__ == '__main__':
+    errs = proj.check() + fp_missing()
+    print('\n'.join(errs) or 'pin and footprint check OK')
+    out = sys.argv[1] if len(sys.argv) > 1 else '/tmp/cb_out'
+    g = proj.write(out)
+    print('parts:', sum(1 for _ in proj.all_parts()), ' power-flag nets:', proj.flag_nets)

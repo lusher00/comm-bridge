@@ -1,0 +1,27 @@
+# macOS
+.DS_Store
+
+# KiCad
+*-backups/
+*.kicad_prl
+*.lck
+*-cache.lib
+*-rescue.lib
+_autosave-*
+*.bak
+fp-info-cache
+~*.lck
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# ESP-IDF
+firmware/build/
+firmware/sdkconfig.old
+firmware/managed_components/
+firmware/dependencies.lock
+
+# Generated-draft snapshots
+hardware/*.zip
