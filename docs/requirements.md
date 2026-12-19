@@ -163,7 +163,8 @@ Power
   between the two CAN connectors and is not used to power this board
   by default. A solder bridge can join it to the 5 V rail for a
   light configuration
-- Reverse-polarity protection and input fuse fitted on the board
+- Input protection fitted on the board: an eFuse (reverse polarity,
+  over/undervoltage, current limit with auto-retry) and a surge clamp
 - Buck 24 V to 5 V: TPS54360B, rated 60 V and 3.5 A. 5 V feeds the
   mikroBUS socket, the status LED and the 3.3 V stage
 - Buck 5 V to 3.3 V, 1.5 A class. Loads: radio transmit peaks,

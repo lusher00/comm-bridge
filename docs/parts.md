@@ -38,15 +38,15 @@ Notes on these choices
 | 40 MHz crystal               | 3225 or 2016, 10 ppm, load per Espressif  | Processor |
 | 32 MHz TCXO                  | Type from Semtech's SX1262 reference design | LoRa frequency reference, powered from the SX1262 |
 | LoRa RF switch               | SPDT switch from Semtech's reference design | Controlled by the SX1262 |
-| LoRa matching and filter     | 0402 C0G capacitors, wire-wound inductors | Values from the 915 MHz reference design |
-| 2.4 GHz matching             | 0201 C0G capacitors and inductors         | Starting values from Espressif's reference |
+| LoRa matching and filter     | 0603 C0G capacitors, wire-wound inductors | Values from the 915 MHz reference design |
+| 2.4 GHz matching             | 0603 C0G capacitors and inductors         | Starting values from Espressif's reference |
 | 25 MHz crystal               | 3225                                      | W5500 |
 | RJ45 with magnetics          | HR911105A                                 | Through-hole, hand-fitted |
 | RS-232 transceiver           | MAX3232EIPWR (TI)                         | TSSOP16, ESD-protected version |
 | USB ESD                      | USBLC6-2SC6                               | SOT-23-6 |
 | CAN ESD                      | PESD2CAN or NUP2105L                      | SOT-23 |
 | RS-485 line protection       | TVS array rated for RS-485, on the isolated side | |
-| Input TVS, fuse, reverse protection | SMBJ-series TVS, fuse, P-channel MOSFET | Sized at schematic |
+| Input protection             | TPS26600PWPR eFuse (LCSC C544399), SMBJ33CA TVS, B360A | Reverse polarity, over/undervoltage, 1.5 A limit, auto-retry. No fuse |
 | Inductors                    | 10 to 15 uH for the 5 V buck, 2.2 uH for the 3.3 V buck | Shielded |
 | USB-C receptacle             | 16-pin USB 2.0 type                       | SMT |
 | microSD socket               | Push-push                                 | SMT |
@@ -72,5 +72,5 @@ Rule from Ryan: use the right part, not the cheapest one.
 
 ## Not yet selected
 
-Passive values, the TVS and fuse ratings, and the pin assignment. All
-three are fixed during the schematic.
+The REF and TUNE passive values (LoRa RF network, Ethernet line
+network, 2.4 GHz match). See docs/schematic-review.md.

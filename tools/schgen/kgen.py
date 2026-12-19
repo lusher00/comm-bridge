@@ -93,6 +93,23 @@ def bbox(symtxt):
     # ignore property positions
     return min(xs), max(xs), min(ys), max(ys)
 
+def body_bbox(symtxt):
+    """Bounding box of the drawn body only (no pins, no property anchors)."""
+    t = symtxt
+    for kw in ('(pin ', '(property '):
+        while True:
+            m = re.search(re.escape(kw) + r'(?=\w|")', t)
+            if not m: break
+            blk = _balanced(t, m.start())
+            t = t[:m.start()] + t[m.start() + len(blk):]
+    xs, ys = [], []
+    for m in re.finditer(r'\((?:start|end|mid|xy|center) ([-\d.]+) ([-\d.]+)', t):
+        xs.append(float(m.group(1))); ys.append(float(m.group(2)))
+    for m in re.finditer(r'\(circle \(center ([-\d.]+) ([-\d.]+)\) \(radius ([-\d.]+)', t):
+        cx, cy, r = map(float, m.groups()); xs += [cx - r, cx + r]; ys += [cy - r, cy + r]
+    if not xs: return bbox(symtxt)
+    return min(xs), max(xs), min(ys), max(ys)
+
 # ---------------------------------------------------------------- custom symbols
 def make_ic(libid, left, right, ref='U', value=None, footprint='', datasheet='', desc=''):
     """left/right: list of (number, name, type) or None for a gap."""
@@ -382,17 +399,37 @@ class Project:
         open(os.path.join(outdir, s.fname), 'w').write(txt)
 
     def _write_root(self, outdir):
+        """Index sheet (A4): sheet symbols on an even grid, notes block beside the title block."""
+        import pack, wgen
+        ax0, ay0, ax1, ay1 = pack.area('A4')
+        tz = pack.tb_zone('A4')
         items = []
-        x, y = 30.48, 40.64
+        def rect(x0, y0, x1, y1):
+            items.append(f'  (rectangle (start {x0:g} {y0:g}) (end {x1:g} {y1:g})\n'
+                         f'    (stroke (width 0.2) (type dash) (color 120 120 120 1))\n    (fill (type none))\n    (uuid {U()})\n  )')
+        def text(t, x, y, size, bold=False):
+            b_ = ' (thickness 0.4) bold' if bold else ''
+            items.append(f'  (text "{t}" (at {x:g} {y:g} 0)\n    (effects (font (size {size} {size}){b_}) (justify left bottom))\n    (uuid {U()})\n  )')
+        # sheets block
+        by1 = tz[1] - pack.GAP
+        rect(ax0, ay0, ax1, by1)
+        text('Sheets', ax0 + 3, ay0 + 4.6, pack.TITLE_H, True)
+        cols, sw, sh = 4, 48.0, 24.0
+        rows = -(-len(self.sheets) // cols)
+        gx = (ax1 - ax0 - cols * sw) / (cols + 1)
+        top = ay0 + 8.0
+        gy = (by1 - top - rows * sh) / (rows + 1)
         for i, s in enumerate(self.sheets):
-            items.append(f'''  (sheet (at {x:g} {y:g}) (size 50.8 25.4) (fields_autoplaced)
+            x = round(ax0 + gx + (i % cols) * (sw + gx), 2)
+            y = round(top + gy + (i // cols) * (sh + gy), 2)
+            items.append(f'''  (sheet (at {x:g} {y:g}) (size {sw:g} {sh:g}) (fields_autoplaced)
     (stroke (width 0.1524) (type solid))
     (fill (color 0 0 0 0.0000))
     (uuid {s.sheet_uuid})
     (property "Sheetname" "{s.name}" (at {x:g} {y-0.7:g} 0)
       (effects (font (size 1.27 1.27)) (justify left bottom))
     )
-    (property "Sheetfile" "{s.fname}" (at {x:g} {y+26:g} 0)
+    (property "Sheetfile" "{s.fname}" (at {x:g} {y+sh+0.6:g} 0)
       (effects (font (size 1.27 1.27)) (justify left top))
     )
     (instances
@@ -401,21 +438,21 @@ class Project:
       )
     )
   )''')
-            x += 63.5
-            if x > 250: x = 30.48; y += 45
-        notes = getattr(self, 'root_notes', [])
-        ny = 110
-        for n in notes:
-            items.append(f'  (text "{n}" (at 30.48 {ny:g} 0)\n    (effects (font (size 1.524 1.524)) (justify left bottom))\n    (uuid {U()})\n  )')
-            ny += 5.08
+            for j, ln in enumerate(pack.wrap(s.title, sw - 4, 1.0)):
+                text(ln, x + 2, y + 6 + j * 2.4, 1.27)
+        # notes block
+        nx1 = tz[0] - pack.GAP
+        rect(ax0, tz[1], nx1, ay1)
+        text('Notes', ax0 + 3, tz[1] + 4.6, pack.TITLE_H, True)
+        ty = tz[1] + 8.2
+        for n in getattr(self, 'root_notes', []):
+            for ln in pack.wrap(n, nx1 - ax0 - 6, 0.92):
+                text(ln, ax0 + 3, ty, 1.1); ty += 2.2
+        assert ty - 2.2 < ay1 - 1, 'index sheet notes do not fit'
         txt = f'''(kicad_sch (version 20230121) (generator eeschema)
   (uuid {self.root_uuid})
   (paper "A4")
-  (title_block
-    (title "{self.title}")
-    (date "2026-12-19")
-    (rev "{self.rev}")
-  )
+{wgen.title_block('Sheet index', self.rev, self.date)}
   (lib_symbols)
 {chr(10).join(items)}
   (sheet_instances

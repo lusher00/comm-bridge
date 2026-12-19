@@ -7,7 +7,8 @@ Bare-chip ESP32-S3 and SX1262, with both RF sections (matching
 networks, PCB antenna, controlled-impedance traces) designed and
 measured on this board.
 
-Status: schematic draft 1 generated (see docs/schematic-review.md). Layout not started.
+Status: schematic draft 2 (drawn wired, see docs/schematic-A-draft2.pdf and
+docs/schematic-review.md for what is still open). Layout not started.
 
 ## Layout
 
@@ -18,7 +19,7 @@ Status: schematic draft 1 generated (see docs/schematic-review.md). Layout not s
 - docs/schematic-review.md  what is still open in the schematic
 - tools/schgen/          schematic generator (design.py is the design)
 - tools/impedance.py     the calculation behind docs/stackup.md
-- hardware/              KiCad project (schematic draft 1)
+- hardware/              KiCad project (schematic draft 2)
 - firmware/              ESP-IDF project (not created yet)
 
 ## Running the impedance script

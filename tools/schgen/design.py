@@ -35,7 +35,7 @@ XTAL3225 = 'Crystal:Crystal_SMD_3225-4Pin_3.2x2.5mm'
 
 def R(ref, val, a, b, fp=R0603, **k): return Part(ref, 'Device:R', val, fp, {'1': a, '2': b}, **k)
 def C(ref, val, a, b, fp=C0603, **k): return Part(ref, 'Device:C', val, fp, {'1': a, '2': b}, **k)
-def Lx(ref, val, a, b, fp=L0402, **k): return Part(ref, 'Device:L', val, fp, {'1': a, '2': b}, **k)
+def Lx(ref, val, a, b, fp=L0603, **k): return Part(ref, 'Device:L', val, fp, {'1': a, '2': b}, **k)
 def FB(ref, val, a, b, fp=L0603, **k): return Part(ref, 'Device:FerriteBead_Small', val, fp, {'1': a, '2': b}, **k)
 def LED(ref, col, k_, a): return Part(ref, 'Device:LED', col, LED0603, {'1': k_, '2': a})
 def BTN(ref, val, a, b): return Part(ref, 'Switch:SW_Push', val, SWPB, {'1': a, '2': b})
@@ -51,25 +51,41 @@ custom = dict([
     make_ic(f'{L_}:PE4259', [('5', 'RFC', 'bidirectional'), None, ('4', 'CTRL', 'input'), ('6', 'VDD', 'power_in')],
             [('1', 'RF1', 'bidirectional'), ('3', 'RF2', 'bidirectional'), None, ('2', 'GND', 'power_in')],
             footprint='Package_TO_SOT_SMD:SOT-363_SC-70-6', desc='SPDT RF switch, single-pin control (pin 6 = VDD)'),
-    make_ic(f'{L_}:TCXO_4P', [('4', 'VCC', 'power_in'), ('1', 'GND', 'power_in'), ('2', 'GND', 'passive')],
+    make_ic(f'{L_}:TPS26600PWP',
+            [('1', 'IN', 'power_in'), ('2', 'IN', 'power_in'), None, ('3', 'UVLO', 'input'), ('5', 'OVP', 'input'),
+             ('6', 'MODE', 'input'), ('7', '~{SHDN}', 'input'), ('8', 'RTN', 'passive'), ('17', 'RTN', 'passive')],
+            [('16', 'OUT', 'power_out'), ('15', 'OUT', 'passive'), None, ('14', '~{FLT}', 'open_collector'), ('10', 'IMON', 'output'),
+             ('11', 'ILIM', 'passive'), ('12', 'dVdT', 'passive'), None, ('9', 'GND', 'power_in')],
+            footprint='Package_SO:HTSSOP-16-1EP_4.4x5mm_P0.65mm_EP3.4x5mm_Mask2.46x2.31mm_ThermalVias',
+            desc='60 V 2 A eFuse with reverse polarity protection. Pins 4 and 13 are NC. Pad 17 = RTN'),
+    make_ic(f'{L_}:TCXO_4P', [('4', 'VCC', 'power_in'), ('1', 'NC', 'no_connect'), ('2', 'GND', 'power_in')],
             [('3', 'OUT', 'output')], ref='Y',
             footprint='Oscillator:Oscillator_SMD_Abracon_ASE-4Pin_3.2x2.5mm', desc='32 MHz clipped-sine TCXO'),
 ])
 
-proj = Project('comm-bridge', 'A-draft1', custom)
+proj = Project('comm-bridge', 'A-draft2', custom)
 
 # ================================================================== POWER
 pw = Sheet('Power', 'power.kicad_sch', 'Power: 24 V input, 5 V and 3.3 V rails')
-pw.group('24 V input: fuse, reverse blocking, surge clamp', [
+pw.group('24 V input: eFuse and surge clamp', [
     TERM('J101', '24V IN', 2, ['VIN_RAW', 'GND']),
-    Part('F101', 'Device:Fuse', '2A 125V fast', 'Fuse:Fuse_Littelfuse-NANO2-451_453', {'1': 'VIN_RAW', '2': 'VIN_F'}, mpn='0451002.MRL'),
-    Part('D101', 'Device:D_Schottky', 'B360A', 'Diode_SMD:D_SMA', {'2': 'VIN_F', '1': '+24V'}, note='Reverse polarity block, 60 V 3 A'),
-    Part('D102', 'Device:D_TVS', 'SMBJ33A', 'Diode_SMD:D_SMB', {'1': '+24V', '2': 'GND'}, note='Unidirectional, cathode to +24V. Clamp 53 V, below the 60 V buck rating'),
+    Part('D102', 'Device:D_TVS', 'SMBJ33CA', 'Diode_SMD:D_SMB', {'1': 'VIN_RAW', '2': 'GND'},
+         note='Bidirectional so a reversed supply does not conduct. Clamp 53 V, inside the eFuse +/-60 V rating'),
+    C('C113', '1uF 100V', 'VIN_RAW', 'GND', fp='Capacitor_SMD:C_1206_3216Metric'),
+    Part('U103', f'{L_}:TPS26600PWP', 'TPS26600PWPR', 'Package_SO:HTSSOP-16-1EP_4.4x5mm_P0.65mm_EP3.4x5mm_Mask2.46x2.31mm_ThermalVias',
+         {'1': 'VIN_RAW', '2': 'VIN_RAW', '3': 'EFUSE_RTN', '5': 'EFUSE_RTN', '6': 'EFUSE_MODE', '7': 'NC', '8': 'EFUSE_RTN',
+          '17': 'EFUSE_RTN', '16': '+24V', '15': '+24V', '14': 'NC', '10': 'NC', '11': 'EFUSE_ILIM', '12': 'EFUSE_DVDT',
+          '9': 'GND'}, mpn='TPS26600PWPR',
+         note='LCSC C544399. UVLO and OVP tied to RTN select the internal 15 V / 33 V thresholds. SHDN has an internal pull-up. RTN must not connect to GND'),
+    R('R113', '8.06k 1%', 'EFUSE_ILIM', 'EFUSE_RTN', note='Current limit = 12 / R(k) = 1.5 A'),
+    C('C114', '22nF', 'EFUSE_DVDT', 'EFUSE_RTN', note='Output ramp about 5 ms'),
+    R('R114', '0R (DNP)', 'EFUSE_MODE', 'EFUSE_RTN', dnp=True, note='Open = circuit breaker with auto-retry. Fitted = current limiting with auto-retry'),
+    Part('D101', 'Device:D_Schottky', 'B360A', 'Diode_SMD:D_SMA', {'2': 'GND', '1': '+24V'}, note='Clamps negative spikes at the eFuse output when it opens'),
     C('C101', '4.7uF 100V X7R', '+24V', 'GND', fp=C1210), C('C102', '4.7uF 100V X7R', '+24V', 'GND', fp=C1210),
     C('C103', '100nF 100V', '+24V', 'GND', fp=C0805),
     R('R110', '10k', '+24V', 'LED24_A'), LED('D104', 'green 24V', 'GND', 'LED24_A'),
     TP('TP101', '+24V', TP5019),
-], note='24 V nominal industrial supply. Everything downstream of D101 is rated 60 V or more.')
+], note='24 V nominal industrial supply.')
 
 pw.group('5 V buck: TPS54360 (60 V, 3.5 A), 500 kHz', [
     Part('U101', 'Regulator_Switching:TPS54360DDA', 'TPS54360BDDAR', 'Package_SO:TI_SO-PowerPAD-8_ThermalVias',
@@ -127,31 +143,31 @@ mc.group('ESP32-S3FN8 (8 MB flash in package)', [
     C('C205', '100nF', '+3V3', 'GND', fp=C0402), C('C206', '100nF', '+3V3', 'GND', fp=C0402),
     C('C207', '1uF', 'VDD_SPI', 'GND', fp=C0402), C('C208', '100nF', 'VDD_SPI', 'GND', fp=C0402),
     C('C209', '10uF', '+3V3', 'GND', fp=C0603),
-    R('R201', '10k', '+3V3', 'EN'), C('C210', '1uF', 'EN', 'GND', fp=C0402), BTN('SW201', 'RESET', 'EN', 'GND'),
+    R('R201', '10k', '+3V3', 'EN'), C('C210', '1uF', 'EN', 'GND', fp=C0603), BTN('SW201', 'RESET', 'EN', 'GND'),
     R('R202', '10k', '+3V3', 'BOOT'), BTN('SW202', 'BOOT', 'BOOT', 'GND'),
     R('R205', '2.2k', '+3V3', 'I2C_SDA'), R('R206', '2.2k', '+3V3', 'I2C_SCL'),
 ], note='GPIO map is in docs/pinmap.md. Strapping pins GPIO3, GPIO45, GPIO46 are left on test pads only. CHECK: supply filter and decoupling against the Espressif ESP32-S3 reference schematic.')
 
 mc.group('40 MHz crystal', [
-    Part('Y201', 'Device:Crystal_GND24', '40MHz 10ppm', XTAL3225, {'1': 'XTAL_P_X', '2': 'GND', '3': 'XTAL_N', '4': 'GND'}),
+    Part('Y201', 'Device:Crystal_GND24', '40MHz 10ppm CL15', XTAL3225, mpn='X322540MPB4SI', nets= {'1': 'XTAL_P_X', '2': 'GND', '3': 'XTAL_N', '4': 'GND'}),
     Lx('L202', '24nH', 'XTAL_P', 'XTAL_P_X', note='Series part on XTAL_P per Espressif; final value by test'),
-    C('C211', 'TUNE (CL)', 'XTAL_P_X', 'GND', fp=C0402), C('C212', 'TUNE (CL)', 'XTAL_N', 'GND', fp=C0402),
-], note='Load capacitors follow the chosen crystal: C = 2 x (CL - stray).')
+    C('C211', '24pF', 'XTAL_P_X', 'GND', fp=C0603), C('C212', '24pF', 'XTAL_N', 'GND', fp=C0603),
+], note='Y201 = YXC X322540MPB4SI (LCSC C9010), CL 15 pF: C = 2 x (CL - 3 pF stray) = 24 pF. Tune by measuring frequency error.')
 
 mc.group('2.4 GHz RF: chip match, path selector, antenna match, PCB antenna', [
-    C('C213', 'TUNE (DNP)', 'RF_CHIP', 'GND', fp=C0402, dnp=True),
+    C('C213', 'TUNE (DNP)', 'RF_CHIP', 'GND', fp=C0603, dnp=True),
     Lx('L203', 'TUNE (0R)', 'RF_CHIP', 'RF_50'),
-    C('C214', 'TUNE (DNP)', 'RF_50', 'GND', fp=C0402, dnp=True),
-    R('R203', '0R', 'RF_50', 'RF_ANT_M', fp=R0402, note='Fit for antenna'),
-    R('R204', '0R', 'RF_50', 'RF_TEST', fp=R0402, dnp=True, note='Fit instead of R203 for conducted test. Shares the RF_50 pad with R203'),
+    C('C214', 'TUNE (DNP)', 'RF_50', 'GND', fp=C0603, dnp=True),
+    R('R203', '0R', 'RF_50', 'RF_ANT_M', note='Fit for antenna'),
+    R('R204', '0R', 'RF_50', 'RF_TEST', dnp=True, note='Fit instead of R203 for conducted test. Shares the RF_50 pad with R203'),
     Part('J201', 'Connector:Conn_Coaxial', 'U.FL', 'Connector_Coaxial:U.FL_Hirose_U.FL-R-SMT-1_Vertical', {'1': 'RF_TEST', '2': 'GND'}),
-    C('C215', 'TUNE (DNP)', 'RF_ANT_M', 'GND', fp=C0402, dnp=True),
+    C('C215', 'TUNE (DNP)', 'RF_ANT_M', 'GND', fp=C0603, dnp=True),
     Lx('L204', 'TUNE (0R)', 'RF_ANT_M', 'RF_FEED'),
-    C('C216', 'TUNE (DNP)', 'RF_FEED', 'GND', fp=C0402, dnp=True),
-    Part('D201', 'Device:D_TVS', 'ESD 0.2pF (DNP)', 'Diode_SMD:D_0402_1005Metric', {'1': 'RF_FEED', '2': 'GND'}, dnp=True),
+    C('C216', 'TUNE (DNP)', 'RF_FEED', 'GND', fp=C0603, dnp=True),
+    Part('D201', 'Device:D_TVS', 'ESD 0.2pF (DNP)', 'Diode_SMD:D_0603_1608Metric', {'1': 'RF_FEED', '2': 'GND'}, dnp=True),
     Part('AE201', 'Device:Antenna_Shield', 'IFA 2.4GHz', 'RF_Antenna:Texas_SWRA117D_2.4GHz_Right', {'1': 'RF_FEED', '2': 'GND'},
          note='TI SWRA117D inverted-F. No copper on any layer under it'),
-], note='All RF traces 50 ohm microstrip on L1 over solid L2 ground. Matching parts are 0402 so they can be changed by hand during VNA tuning. Start: series parts 0R, shunt parts not fitted.')
+], note='All RF traces 50 ohm microstrip on L1 over solid L2 ground. Matching parts are 0603 so they can be changed by hand during VNA tuning. Start: series parts 0R, shunt parts not fitted.')
 
 mc.group('Status LED (addressable RGB, 5 V with level shift)', [
     Part('U202', '74xGxx:74AHCT1G125', '74AHCT1G125', 'Package_TO_SOT_SMD:SOT-23-5',
@@ -171,49 +187,50 @@ mc.group('Spare and strapping pins on pads', [
 lo = Sheet('LoRa', 'lora.kicad_sch', 'SX1262 915 MHz')
 lo.group('SX1262 with TCXO and DC-DC', [
     Part('U301', 'RF:SX1262IMLTRT', 'SX1262IMLTRT', 'Package_DFN_QFN:QFN-24-1EP_4x4mm_P0.5mm_EP2.6x2.6mm', {
-        '1': '+3V3_LORA', '2': 'GND', '3': 'LORA_XTA', '4': 'NC', '6': 'LORA_TCXO_V', '7': 'LORA_VREG',
+        '1': '+3V3_LORA', '2': 'GND', '3': 'LORA_XTA', '4': 'NC', '6': 'NC', '7': 'LORA_VREG',
         '9': 'LORA_DCC', '10': '+3V3_LORA', '11': '+3V3_LORA', '12': 'LORA_TXEN', '13': 'LORA_DIO1',
         '14': 'LORA_BUSY', '15': 'LORA_NRST', '16': 'SPI_MISO', '17': 'SPI_MOSI', '18': 'SPI_SCK', '19': 'LORA_NSS',
         '21': 'LORA_RFI_P', '22': 'LORA_RFI_N', '23': 'LORA_RFO', '24': 'LORA_VR_PA'},
-        note='SX1262: VDD_IN ties to VBAT. DIO2 drives the RF switch, DIO3 powers the TCXO'),
+        note='SX1262: VDD_IN ties to VBAT. DIO2 drives the RF switch. DIO3 unused: the TCXO is always powered'),
     FB('FB301', '600R@100MHz', '+3V3', '+3V3_LORA'),
     C('C301', '10uF', '+3V3_LORA', 'GND', fp=C0603), C('C302', '100nF', '+3V3_LORA', 'GND', fp=C0402),
     C('C303', '100nF', '+3V3_LORA', 'GND', fp=C0402),
     Lx('L301', '15uH', 'LORA_DCC', 'LORA_VREG', fp=L0805), C('C304', '470nF', 'LORA_VREG', 'GND', fp=C0402),
-    Part('Y301', f'{L_}:TCXO_4P', '32MHz TCXO', 'Oscillator:Oscillator_SMD_Abracon_ASE-4Pin_3.2x2.5mm',
-         {'1': 'GND', '2': 'GND', '3': 'LORA_TCXO_OUT', '4': 'LORA_TCXO_V'}, note='CHECK pinout and footprint against the chosen TCXO'),
+    Part('Y301', f'{L_}:TCXO_4P', '32MHz TCXO 3V3', 'Oscillator:Oscillator_SMD_Abracon_ASE-4Pin_3.2x2.5mm',
+         {'1': 'NC', '2': 'GND', '3': 'LORA_TCXO_OUT', '4': 'LORA_TCXO_V'}, mpn='OW2EL89CENUXFMYLC-32M', note='YXC, LCSC C22434888. Pinout 1 NC, 2 GND, 3 OUT, 4 VDD (datasheet p2)'),
+    R('R305', '10', '+3V3_LORA', 'LORA_TCXO_V'),
     C('C305', '100nF', 'LORA_TCXO_V', 'GND', fp=C0402),
-    R('R301', '220', 'LORA_TCXO_OUT', 'LORA_TCXO_R', fp=R0402), C('C306', '10pF', 'LORA_TCXO_R', 'LORA_XTA', fp=C0402),
-    R('R302', '10k', '+3V3', 'LORA_NSS', fp=R0402),
-], note='TCXO feeds XTA through 220 ohm and 10 pF (SX1262 datasheet). XTB is left open.')
+    R('R301', '220', 'LORA_TCXO_OUT', 'LORA_TCXO_R'), C('C306', '10pF', 'LORA_TCXO_R', 'LORA_XTA', fp=C0603),
+    R('R302', '10k', '+3V3', 'LORA_NSS'),
+], note='3.3 V TCXO, always on, fed from the LoRa rail through R305/C305. Output to XTA through 220 ohm and 10 pF. XTB open. Firmware: do not enable DIO3 TCXO control.')
 
 lo.group('Transmit path: PA supply choke, match and harmonic filter', [
     Lx('L302', 'REF', 'LORA_VR_PA', 'LORA_RFO', note='PA choke'),
-    C('C307', 'REF', 'LORA_VR_PA', 'GND', fp=C0402),
-    Lx('L303', 'REF', 'LORA_RFO', 'LTX1'), C('C308', 'REF', 'LTX1', 'GND', fp=C0402),
-    Lx('L304', 'REF', 'LTX1', 'LTX2'), C('C309', 'REF', 'LTX2', 'GND', fp=C0402),
-    Lx('L305', 'REF', 'LTX2', 'LTX3'), C('C310', 'REF', 'LTX3', 'GND', fp=C0402),
-    C('C311', 'REF', 'LTX3', 'LORA_SW_TX', fp=C0402),
+    C('C307', 'REF', 'LORA_VR_PA', 'GND', fp=C0603),
+    Lx('L303', 'REF', 'LORA_RFO', 'LTX1'), C('C308', 'REF', 'LTX1', 'GND', fp=C0603),
+    Lx('L304', 'REF', 'LTX1', 'LTX2'), C('C309', 'REF', 'LTX2', 'GND', fp=C0603),
+    Lx('L305', 'REF', 'LTX2', 'LTX3'), C('C310', 'REF', 'LTX3', 'GND', fp=C0603),
+    C('C311', 'REF', 'LTX3', 'LORA_SW_TX', fp=C0603),
 ], note='REF = value and exact topology from Semtech reference design PCB_E428V03A (SX1262, 902-928 MHz). This ladder has a footprint for each element of that design. NOT YET FILLED IN.')
 
 lo.group('Receive path: match and balun', [
-    C('C312', 'REF', 'LORA_SW_RX', 'LRX1', fp=C0402),
+    C('C312', 'REF', 'LORA_SW_RX', 'LRX1', fp=C0603),
     Lx('L306', 'REF', 'LRX1', 'GND'),
     Lx('L307', 'REF', 'LRX1', 'LORA_RFI_P'),
     Lx('L308', 'REF', 'LORA_RFI_P', 'LORA_RFI_N'),
-    C('C313', 'REF', 'LORA_RFI_N', 'GND', fp=C0402),
+    C('C313', 'REF', 'LORA_RFI_N', 'GND', fp=C0603),
 ], note='REF as above. NOT YET FILLED IN.')
 
 lo.group('RF switch and antenna port', [
     Part('U302', f'{L_}:PE4259', 'PE4259', 'Package_TO_SOT_SMD:SOT-363_SC-70-6',
          {'1': 'LORA_SW_TX', '2': 'GND', '3': 'LORA_SW_RX', '4': 'LORA_SW_CTRL', '5': 'LORA_SW_ANT', '6': 'LORA_SW_VDD'},
          note='CHECK: which of RF1/RF2 is selected when CTRL is high, against the Semtech reference'),
-    R('R303', '100', 'LORA_TXEN', 'LORA_SW_CTRL', fp=R0402), C('C314', '1nF', 'LORA_SW_CTRL', 'GND', fp=C0402),
-    R('R304', '100', '+3V3_LORA', 'LORA_SW_VDD', fp=R0402), C('C315', '1nF', 'LORA_SW_VDD', 'GND', fp=C0402),
-    C('C316', 'REF', 'LORA_SW_ANT', 'LANT1', fp=C0402, note='DC block'),
-    C('C317', 'TUNE (DNP)', 'LANT1', 'GND', fp=C0402, dnp=True),
+    R('R303', '100', 'LORA_TXEN', 'LORA_SW_CTRL'), C('C314', '1nF', 'LORA_SW_CTRL', 'GND', fp=C0603),
+    R('R304', '100', '+3V3_LORA', 'LORA_SW_VDD'), C('C315', '1nF', 'LORA_SW_VDD', 'GND', fp=C0603),
+    C('C316', 'REF', 'LORA_SW_ANT', 'LANT1', fp=C0603, note='DC block'),
+    C('C317', 'TUNE (DNP)', 'LANT1', 'GND', fp=C0603, dnp=True),
     Lx('L309', 'TUNE (0R)', 'LANT1', 'LORA_ANT'),
-    C('C318', 'TUNE (DNP)', 'LORA_ANT', 'GND', fp=C0402, dnp=True),
+    C('C318', 'TUNE (DNP)', 'LORA_ANT', 'GND', fp=C0603, dnp=True),
     Part('J301', 'Connector:Conn_Coaxial', 'SMA 915MHz', SMA, {'1': 'LORA_ANT', '2': 'GND'}),
 ])
 
@@ -245,29 +262,29 @@ et.group('Ethernet: W5500', [
     C('C404', '100nF', 'ETH_AVDD', 'GND', fp=C0402), C('C405', '100nF', 'ETH_AVDD', 'GND', fp=C0402),
     C('C406', '100nF', 'ETH_AVDD', 'GND', fp=C0402), C('C407', '100nF', 'ETH_AVDD', 'GND', fp=C0402),
     C('C408', '100nF', 'ETH_AVDD', 'GND', fp=C0402), C('C409', '100nF', '+3V3', 'GND', fp=C0402),
-    R('R404', '12.4k 1%', 'ETH_EXRES', 'GND', fp=R0402),
+    R('R404', '12.4k 1%', 'ETH_EXRES', 'GND'),
     C('C410', '4.7uF', 'ETH_TOCAP', 'GND', fp=C0603), C('C411', '10nF', 'ETH_1V2', 'GND', fp=C0402),
-    R('R405', '10k', '+3V3', 'ETH_PMODE2', fp=R0402), R('R406', '10k', '+3V3', 'ETH_PMODE1', fp=R0402),
-    R('R407', '10k', '+3V3', 'ETH_PMODE0', fp=R0402),
-    R('R408', '10k', '+3V3', 'ETH_CS', fp=R0402), R('R409', '10k', '+3V3', 'ETH_INT', fp=R0402),
-    Part('Y401', 'Device:Crystal_GND24', '25MHz', XTAL3225, {'1': 'ETH_XI', '2': 'GND', '3': 'ETH_XO', '4': 'GND'}),
-    R('R410', '1M', 'ETH_XI', 'ETH_XO', fp=R0402),
-    C('C412', '18pF', 'ETH_XI', 'GND', fp=C0402), C('C413', '18pF', 'ETH_XO', 'GND', fp=C0402),
+    R('R405', '10k', '+3V3', 'ETH_PMODE2'), R('R406', '10k', '+3V3', 'ETH_PMODE1'),
+    R('R407', '10k', '+3V3', 'ETH_PMODE0'),
+    R('R408', '10k', '+3V3', 'ETH_CS'), R('R409', '10k', '+3V3', 'ETH_INT'),
+    Part('Y401', 'Device:Crystal_GND24', '25MHz CL20', XTAL3225, mpn='X322525MOB4SI', nets={'1': 'ETH_XI', '2': 'GND', '3': 'ETH_XO', '4': 'GND'}),
+    R('R410', '1M', 'ETH_XI', 'ETH_XO'),
+    C('C412', '33pF', 'ETH_XI', 'GND', fp=C0603), C('C413', '33pF', 'ETH_XO', 'GND', fp=C0603),
 ], note='PMODE all high = auto-negotiation. CHECK every value here against the WIZnet W5500 reference schematic.')
 
 et.group('Ethernet: line network and jack', [
-    R('R411', 'REF', 'ETH_TXP', 'ETH_TCT', fp=R0402), R('R412', 'REF', 'ETH_TXN', 'ETH_TCT', fp=R0402),
-    C('C414', 'REF', 'ETH_TCT', 'GND', fp=C0402), R('R413', 'REF', 'ETH_AVDD', 'ETH_TCT', fp=R0402),
-    C('C415', 'REF', 'ETH_RXP', 'ETH_RXP_J', fp=C0402), C('C416', 'REF', 'ETH_RXN', 'ETH_RXN_J', fp=C0402),
-    R('R414', 'REF', 'ETH_RXP_J', 'ETH_RXCM', fp=R0402), R('R415', 'REF', 'ETH_RXN_J', 'ETH_RXCM', fp=R0402),
-    C('C417', 'REF', 'ETH_RXCM', 'GND', fp=C0402),
-    R('R416', 'REF', 'ETH_RXP', 'ETH_RXN', fp=R0402),
-    C('C418', 'REF', 'ETH_RCT', 'GND', fp=C0402),
+    R('R411', 'REF', 'ETH_TXP', 'ETH_TCT'), R('R412', 'REF', 'ETH_TXN', 'ETH_TCT'),
+    C('C414', 'REF', 'ETH_TCT', 'GND', fp=C0603), R('R413', 'REF', 'ETH_AVDD', 'ETH_TCT'),
+    C('C415', 'REF', 'ETH_RXP', 'ETH_RXP_J', fp=C0603), C('C416', 'REF', 'ETH_RXN', 'ETH_RXN_J', fp=C0603),
+    R('R414', 'REF', 'ETH_RXP_J', 'ETH_RXCM'), R('R415', 'REF', 'ETH_RXN_J', 'ETH_RXCM'),
+    C('C417', 'REF', 'ETH_RXCM', 'GND', fp=C0603),
+    R('R416', 'REF', 'ETH_RXP', 'ETH_RXN'),
+    C('C418', 'REF', 'ETH_RCT', 'GND', fp=C0603),
     Part('J403', 'Connector:RJ45_Hanrun_HR911105A_Horizontal', 'HR911105A', 'Connector_RJ:RJ45_Hanrun_HR911105A_Horizontal',
          {'1': 'ETH_TXP', '2': 'ETH_TXN', '3': 'ETH_RXP_J', '4': 'ETH_TCT', '5': 'ETH_RCT', '6': 'ETH_RXN_J',
           '8': 'ETH_CHASSIS', '9': 'ETH_LEDG_A', '10': 'ETH_LINKLED', '11': 'ETH_ACTLED', '12': 'ETH_LEDY_A', 'SH': 'ETH_CHASSIS'},
          note='CHECK LED pin order (9/10 green, 11/12 yellow) against the HR911105A datasheet'),
-    R('R417', '330', '+3V3', 'ETH_LEDG_A', fp=R0402), R('R418', '330', '+3V3', 'ETH_LEDY_A', fp=R0402),
+    R('R417', '330', '+3V3', 'ETH_LEDG_A'), R('R418', '330', '+3V3', 'ETH_LEDY_A'),
     R('R419', '1M', 'ETH_CHASSIS', 'GND'), C('C419', '1nF 2kV', 'ETH_CHASSIS', 'GND', fp='Capacitor_SMD:C_1206_3216Metric'),
 ], note='REF = values from the WIZnet W5500 reference schematic for a jack with centre taps. NOT YET FILLED IN. TX and RX pairs routed as 100 ohm differential.')
 
@@ -275,8 +292,8 @@ et.group('microSD (SPI mode)', [
     Part('J402', 'Connector:Micro_SD_Card_Det_Hirose_DM3AT', 'microSD', 'Connector_Card:microSD_HC_Hirose_DM3AT-SF-PEJM5',
          {'1': 'SD_DAT2', '2': 'SD_CS', '3': 'SPI_MOSI', '4': '+3V3', '5': 'SPI_SCK', '6': 'GND', '7': 'SPI_MISO',
           '8': 'SD_DAT1', '9': 'NC', '10': 'NC', '11': 'GND'}),
-    R('R420', '47k', '+3V3', 'SD_DAT2', fp=R0402), R('R421', '47k', '+3V3', 'SD_DAT1', fp=R0402),
-    R('R422', '10k', '+3V3', 'SD_CS', fp=R0402),
+    R('R420', '47k', '+3V3', 'SD_DAT2'), R('R421', '47k', '+3V3', 'SD_DAT1'),
+    R('R422', '10k', '+3V3', 'SD_CS'),
     C('C420', '10uF', '+3V3', 'GND', fp=C0603), C('C421', '100nF', '+3V3', 'GND', fp=C0402),
 ])
 
@@ -332,9 +349,9 @@ fb.group('RS-232 (MAX3232E)', [
 # ================================================================== expansion + test
 ex = Sheet('Expansion', 'expansion.kicad_sch', 'mikroBUS, Qwiic, header, pogo pads')
 ex.group('Expansion SPI series resistors', [
-    R('R601', '33', 'EXP_SCK', 'EXP_SCK_R', fp=R0402), R('R602', '33', 'EXP_MOSI', 'EXP_MOSI_R', fp=R0402),
-    R('R603', '33', 'EXP_MISO', 'EXP_MISO_R', fp=R0402),
-    R('R604', '10k', '+3V3', 'MB_CS', fp=R0402), R('R605', '10k', '+3V3', 'EXP_CS2', fp=R0402),
+    R('R601', '33', 'EXP_SCK', 'EXP_SCK_R'), R('R602', '33', 'EXP_MOSI', 'EXP_MOSI_R'),
+    R('R603', '33', 'EXP_MISO', 'EXP_MISO_R'),
+    R('R604', '10k', '+3V3', 'MB_CS'), R('R605', '10k', '+3V3', 'EXP_CS2'),
 ])
 ex.group('mikroBUS socket', [
     Part('J601', 'Connector_Generic:Conn_01x08', 'mikroBUS L', 'Connector_PinSocket_2.54mm:PinSocket_1x08_P2.54mm_Vertical',
@@ -370,11 +387,9 @@ cp.group('Through lines, SMA edge-launch at each end', parts,
 
 proj.sheets = [pw, mc, lo, et, fb, ex, cp]
 proj.root_notes = [
-    'comm-bridge rev A draft 1 (2026-12-19). ESP32-S3FN8 bridge: CAN, isolated RS-485/422, RS-232 to Ethernet, Wi-Fi, BLE, LoRa, USB.',
-    'Expansion: mikroBUS, Qwiic, SPI/I2C header. Storage: microSD.',
+    'Bridges CAN, isolated RS-485/422 and RS-232 to Ethernet, Wi-Fi, BLE, LoRa and USB. Expansion: mikroBUS, Qwiic, SPI/I2C header. Storage: microSD.',
     'Isolated domain: ISO_GND / VISO (RS-485 field side). Everything else is logic GND.',
-    'Values marked REF come from a named reference design and are not filled in yet. Values marked TUNE are set by measurement.',
-    'Notes starting CHECK list what must be verified against a datasheet before ordering.',
+    'REF = value comes from a named reference design, not filled in yet. TUNE = value set by measurement. CHECK = verify against the datasheet before ordering.',
 ]
 
 def fp_missing():
