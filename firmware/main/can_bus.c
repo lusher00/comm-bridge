@@ -96,6 +96,9 @@ static void rx_task(void *arg)
         s_log_head = (s_log_head + 1) % LOG_SIZE;
         if (s_log_count < LOG_SIZE) s_log_count++;
         xSemaphoreGive(s_lock);
+        sd_frame_t sf = { .id = f.id, .ext = f.ext, .dlc = f.dlc, .t_us = f.t_us };
+        memcpy(sf.data, f.data, sizeof sf.data);
+        sdlog_frame(&sf);
     }
 }
 
