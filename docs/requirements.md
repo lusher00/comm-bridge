@@ -1,346 +1,206 @@
-# comm-bridge: requirements and block-level plan
+# comm-bridge: requirements
 
-Status: draft 6, 19 Dec 2026. Rev A interface list frozen (see
-"Rev A scope"). Part numbers and pin assignment are still open.
-Draft 4 takes the CAN connector and the host interface from the
-existing Robust-IO and can-gateway projects in ~/code.
-Draft 3 changes the processor to the ESP32-S3 for pin count and adds
-Ethernet, RS-232, microSD, a mikroBUS socket, a Qwiic connector and an
-SPI/I2C header. It drops 802.15.4 and the second CAN controller, which
-the ESP32-S3 does not have.
+Status: draft 7, 20 Dec 2026. Rev A scope frozen 19 Dec 2026.
 
-## Purpose
+Every line in this document is one of three things: a number the board
+must meet, the source of that number, or the test that checks it. A
+feature is on the board only if it carries a requirement below. Test
+IDs (R1 to R6, H1 to H5, P1 to P5) are the labs in the qualification
+lab book, and each one ends in a report with raw data in this
+repository. "Calc" points to docs/design-calcs.pdf. Circuit detail is
+in the schematic and docs/parts.md, pin assignment in docs/pinmap.md. A source marked
+"proposed" is a limit set in this draft and not yet agreed.
 
-1. A multi-protocol bridge. Wired side: CAN, RS-485, RS-422, RS-232.
-   Network side: Ethernet, Wi-Fi, Bluetooth LE, LoRa and USB. Devices
-   on any wired port (Robust IO, the battery monitor board, Modbus
-   equipment) appear to a host as JSON, so the host does not handle
-   bus frames.
-2. A starting point for new SPI and I2C parts. A chip or breakout on
-   the expansion connectors can be driven from a script on the host
-   through the same JSON interface, before any firmware is written
-   for it.
-3. An RF design exercise with measured results in two bands: a 2.4 GHz
-   bare-chip radio with matching network and PCB antenna, and a
-   915 MHz LoRa radio with its own matching and filter network, both on
-   a controlled-impedance stackup.
+## 1. Function
 
-## Rev A scope (frozen 19 Dec 2026)
+comm-bridge passes frames between four wired buses (CAN, RS-485/422,
+RS-232, and SPI/I2C on the expansion connectors) and a host reached
+over USB, Ethernet, Wi-Fi, Bluetooth LE or LoRa. The host sees JSON or
+a standard CAN adapter and never handles bus frames itself.
 
-Two tests decided what is in: the board has to be useful as a bridge,
-and it has to produce evidence for the hardware skills being built
-(RF layout, impedance control, stackup, grounding, mixed-signal,
-analyzer use, design for test).
+Both radios are bare chips with matching networks designed on this
+board, on a controlled-impedance stackup with a separate test coupon.
+The RF requirements in sections 5 to 7 are checked on a VNA and a
+spectrum analyzer and are part of the acceptance of rev A.
 
-In, and why:
+## 2. Power
 
-| Item                         | Useful | Skill it exercises                          |
-|------------------------------|--------|---------------------------------------------|
-| 2.4 GHz bare-chip radio, PCB antenna | yes | RF layout, matching, VNA tuning       |
-| LoRa 915 MHz, bare SX1262    | yes    | Second RF band, filter and matching network |
-| Controlled-impedance stackup, test coupon | - | Stackup planning, measured vs calculated |
-| Ethernet (W5500)             | yes    | 100 ohm differential pairs, magnetics       |
-| CAN, RS-232, microSD, USB    | yes    | Mixed-signal board with noisy and quiet zones |
-| RS-485/RS-422, isolated      | yes    | Isolation barrier, creepage, split grounds  |
-| mikroBUS, Qwiic, header      | yes    | -                                           |
-| Two bucks next to two radios | -      | Grounding and coexistence, with a measurement |
-| Test pads and bring-up runner| yes    | Design for test                             |
+| ID   | Requirement | Source | Test |
+|------|-------------|--------|------|
+| PWR1 | Runs from 15 to 33 V DC. Off below 15 V and above 33 V. | TPS26600 UVLO and OVP settings; 24 V industrial supply range | P3 |
+| PWR2 | Survives a reversed supply to -60 V and restarts by itself when the fault clears. No fuse to replace. | TPS26600 rating | P3 |
+| PWR3 | Input current limited to 1.5 A (R113 8.06k gives 1.49 A). Output ramps in 4.6 ms, inrush 50 mA into 9.5 uF. | Calc, eFuse sheet | P3 |
+| PWR4 | Hot-plugging 24 V through 2 m of wire puts no downstream rail above its absolute maximum. TVS clamps below the 60 V rating of the buck. | SMBJ33CA, TPS54360B ratings | P3 |
+| PWR5 | 5 V rail: 5.00 V, 1.5 A available, ripple under 50 mV p-p (calculated 4.4 mV). | Calc, load budget 1.36 A | P1 |
+| PWR6 | 3.3 V rail: 3.32 V, 1.15 A load budget including 300 mA for expansion boards, ripple under 33 mV p-p. | Calc, load budget | P1 |
+| PWR7 | Both bucks recover from a 25 to 75 percent load step at 1 A/us with at most one overshoot, at 16, 24 and 30 V input. | Stability criterion, phase margin near 60 degrees | P1 |
+| PWR8 | 3.3 V supply impedance at the ESP32-S3 stays under the target impedance from 50 kHz to the package limit. | Calc, target impedance | P2 |
+| PWR9 | Input power at full load budget is 7.8 W (0.32 A at 24 V, 0.52 A at 15 V). Measured value within 15 percent. | Calc; tolerance proposed | P3 |
+| PWR10 | USB VBUS does not power or back-feed any rail. | Schematic | Rail voltages measured with USB only connected: 0 V |
 
-Added in this draft:
-- RS-485/RS-422 is isolated. This port goes to third-party equipment
-  on long cables with its own ground, which is where a non-isolated
-  bridge fails in practice. CAN stays non-isolated: its bus partners
-  (Robust IO, the battery monitor) share the 24 V supply.
-- Design for test: pogo-pin pads for programming and the key nets on
-  the bottom side, and a bring-up runner in the host tools that writes
-  a report, as Robust IO has.
+## 3. Wired buses
 
-Out of rev A, with the reason:
-- CAN FD, second CAN port: pins and firmware, no new hardware skill.
-- EtherCAT, PROFIBUS, Linux, analog/digital/relay I/O: large scope,
-  none of it is in the skill list.
-- 802.15.4: not in the ESP32-S3.
-- Isolated CAN, isolated RS-232, USB host: rev B list.
+| ID   | Requirement | Source | Test |
+|------|-------------|--------|------|
+| CAN1 | Classic CAN, 250 kbit/s default, 1 Mbit/s maximum. | Robust IO tools default; SN65HVD230 limit | P4 |
+| CAN2 | Dominant level 1.5 to 3 V into 60 ohm, ringing settled before the sample point. | ISO 11898-2 | P4 |
+| CAN3 | Connector pinout equals Robust IO J4 (1 CANH, 2 CANL, 3 +V, 4 GND) on two parallel Phoenix MSTBA 2,5/4-G-5,08, so the bus passes through. | Robust IO rev A | Continuity check; a Robust IO cable plugs in unchanged |
+| CAN4 | 120 ohm termination selectable by solder bridge. Termination resistor dissipates 75 mW worst case. | Calc, bus sheet | P4 |
+| CAN5 | Bus length to 270 m at 250 kbit/s by calculation. | Calc, bus sheet | Not tested at length; P4 reports the stub length where margin runs out |
+| 485-1 | Isolated full-duplex port, 500 kbit/s maximum, at least 1.5 V differential into 54 ohm. | ADM2587E datasheet, TIA-485 | P5 |
+| 485-2 | Signal and power isolation rated 2.5 kV rms by the ADM2587E. No copper on any layer under the part. | ADM2587E datasheet | Layout check. P5 runs traffic with the two grounds offset by a few volts. The 2.5 kV rating is not tested |
+| 485-3 | 2-wire RS-485 as built (two solder jumpers bridged). Cutting both gives RS-422 or 4-wire. | Schematic | P5, both configurations |
+| 485-4 | Idle-bus bias at least 200 mV. Calculated: 268 mV with one terminator, 139 mV with two, which fails. | Calc, bus sheet | P5 closes this: keep 680 ohm or change to 390 ohm |
+| 485-5 | Termination resistors stay inside their power rating. Calculated 108 mW at maximum drive, over an 0603 rating. | Calc, bus sheet | P5 closes this: keep or change to 0805 |
+| 232-1 | TX, RX and ground at RS-232 levels, at least +/-5 V into 3 kohm, 115.2 kbaud. | MAX3232E datasheet | Loopback, 1 MB of data, zero errors (proposed) |
+| ESD1 | ESD or surge parts on every line that leaves the board: CAN, RS-485, RS-232, USB, antenna feed. | Schematic | BOM check. No ESD gun test is planned |
 
-What this board does not cover:
-- High-speed digital (DDR, multi-gigabit pairs). Nothing on an
-  ESP32-S3 board runs fast enough. That is the compute module project.
-- Microwave and mmWave (20 GHz and up).
+RS-485 is isolated and CAN is not, for a stated reason. The RS-485
+port connects to equipment with its own ground over long cable, where
+the ground difference can exceed the -7 to +12 V common-mode range of
+a transceiver. The CAN partners (Robust IO, the battery monitor) share
+this board's 24 V supply and ground.
 
-## Relation to existing projects
+## 4. Network, storage and expansion
 
-- can-gateway (~/code/can-gateway): an exploratory draft from Nov 2026
-  (Compute Module 5 carrier, generated schematic, no layout). It is
-  not an active project. comm-bridge is its successor and is the only
-  bridge board. Its part choices and connector conventions are used
-  here as reference where they fit.
-- Robust-IO (~/code/Robust-IO): its roadmap describes an ESP32-S3
-  bridge with Wi-Fi/BLE to CAN, a web UI, MQTT, a CAN socket for
-  hosts, one RS-485 port and LoRa. comm-bridge is that bridge as its
-  own board.
-- Host tools (~/code/Robust-IO/tools): the robustio Python package and
-  the canweb app both reach the bus through python-can. There is no
-  separate CAN to JSON bridge program today; canweb is the closest
-  thing, and it runs on a Pi.
+| ID   | Requirement | Source | Test |
+|------|-------------|--------|------|
+| ETH1 | 10/100 Ethernet. Transmit amplitude 0.95 to 1.05 V, edges 3 to 5 ns matched within 0.5 ns, overshoot under 5 percent, jitter under 1.4 ns. | 100BASE-TX limits | H4 (pre-compliance, no certified fixture) |
+| ETH2 | Zero errors in a throughput run over a short and a long cable. | H4 | H4 |
+| ETH3 | 100 ohm differential pairs, W5500 to jack, geometry from the JLC calculator. | W5500 reference design | Layout check. The coupon has no differential line, so this impedance is not measured |
+| SPI1 | On-board SPI (LoRa, Ethernet, microSD): positive setup and hold margin at the shipped clock rate, overshoot inside absolute maximum ratings. | W5500, SX1262, SD timing | H3 |
+| SPI2 | Expansion SPI is a second bus that shares no trace with the on-board bus. A short or a long jumper on the expansion side does not stop LoRa, Ethernet or microSD. | Design rule | Short each expansion SPI line to ground in turn; on-board devices keep answering |
+| I2C1 | I2C at 400 kHz with 2.2k pull-ups on the board, up to 160 pF of bus capacitance. | Calc, digital sheet | Rise time measured with a Qwiic breakout fitted: under 300 ns |
+| USB1 | USB-C full-speed device. Enumerates on macOS, Windows and Linux without a driver install. | Proposed | Plug-in test on each |
+| SD1  | microSD on the on-board SPI bus. | - | Read and write 100 MB, verify by checksum (proposed) |
+| EXP1 | mikroBUS socket (SPI, I2C, UART, CS, INT, RST, PWM, AN, 3.3 V, 5 V), Qwiic connector, and a 0.1 inch header with expansion SPI, second chip select, I2C, one GPIO and both rails. | mikroBUS and Qwiic standards | One Click board and one Qwiic breakout read from a host script through FW5 |
+| CLK1 | Frequency error: 40 MHz crystal within 25 ppm, 25 MHz crystal within the W5500 tolerance, LoRa TCXO within its specification. | 802.11, W5500 and TCXO datasheets | R6 |
 
-## Interfaces
+## 5. Stackup and coupon
 
-| Interface       | Hardware                                  | Notes                              |
-|-----------------|-------------------------------------------|------------------------------------|
-| CAN             | ESP32-S3 TWAI + 3.3 V transceiver         | Classic CAN, one port              |
-| RS-485 / RS-422 | UART + isolated full-duplex transceiver   | 4-wire, or 2-wire by solder bridge |
-| RS-232          | UART + RS-232 transceiver                 | TX, RX, ground                     |
-| Ethernet        | W5500 on SPI, RJ45 with magnetics         | 10/100                             |
-| Wi-Fi           | ESP32-S3, 2.4 GHz b/g/n                   | Station and soft-AP                |
-| Bluetooth LE    | ESP32-S3, same radio and antenna          | Provisioning, phone access         |
-| LoRa            | SX1262 on SPI, 915 MHz                    | Second RF chain, SMA antenna       |
-| USB             | USB-C, device                             | Programming, console, JSON link    |
-| microSD         | Socket on SPI                             | Logging, configuration             |
-| mikroBUS        | One socket, 3.3 V and 5 V                 | SPI, I2C, UART, INT, RST, PWM, AN  |
-| Qwiic           | 4-pin JST-SH                              | I2C breakouts                      |
-| Header          | 0.1 inch pin header                       | Expansion SPI, I2C, 2 GPIO, power  |
+Stackup: JLCPCB 4-layer, 1.6 mm, JLC04161H-7628. Detail and the
+reason for 7628 over 3313 are in docs/stackup.md.
 
-Left out of this revision:
-- 802.15.4 (Thread/Zigbee): not in the ESP32-S3.
-- Second CAN port and CAN FD: the ESP32-S3 has one classic CAN
-  controller. An SPI CAN FD controller (MCP2518FD, as drawn in the
-  can-gateway draft) is the route if CAN FD is wanted. Rev B list.
-- Linux, EtherCAT, PROFIBUS and field I/O from the can-gateway draft:
-  not carried over.
-- Isolation on CAN and RS-232.
-- USB host mode: needs a 5 V bus switch. The chip supports it.
+| ID   | Requirement | Source | Test |
+|------|-------------|--------|------|
+| SI1  | 50 ohm lines measure 45 to 55 ohm. | JLC controlled-impedance tolerance | R2, H2 |
+| SI2  | Coupon lines at 0.30, 0.35 and 0.40 mm measure within 10 percent of the calculated 56.1, 51.7 and 48.0 ohm. | Calc, microstrip sheet | R2 |
+| SI3  | Effective permittivity within 10 percent of the calculated 3.33. | Calc | R2, from the phase difference of the 100 mm and 50 mm lines |
+| SI4  | Loss at 2.44 GHz reported against the calculated 13.4 dB/m (0.67 dB per 50 mm). No pass limit; the result corrects the loss tangent used in the calc book. | Calc, coupon sheet | R2 |
+| SI5  | The effect of solder mask is reported as the difference between the masked and unmasked 0.35 mm lines. Expected 1 to 2 ohm. | docs/stackup.md | R2 |
+| SI6  | VNA calibration residual: load return loss better than 35 dB. This sets the uncertainty quoted in R2 to R4. | Lab book | R1 |
 
-## Processor and radio
+The coupon is a separate 100 x 44 mm board in the same order: one
+100 mm line, five 50 mm lines (three widths, one CPWG, one without
+mask). Its output is the trace width to use on the next revision.
 
-ESP32-S3FN8, QFN56 (7 x 7 mm).
+## 6. 2.4 GHz radio
 
-- 45 GPIO, 6 used by the 8 MB flash inside the package, 39 usable
-- No external flash, so no fast SPI routing for memory
-- Dual-core, 2.4 GHz Wi-Fi b/g/n and Bluetooth LE
-- One CAN (TWAI) controller, three UARTs, two general-purpose SPI ports
-- Full-speed USB OTG plus USB serial/JTAG
-- 40 MHz crystal, with the series component on the crystal line that
-  Espressif's schematic checklist calls for
-- Four strapping pins restrict which signals can go where. Checked at
-  pin assignment.
+| ID   | Requirement | Source | Test |
+|------|-------------|--------|------|
+| RF1  | Antenna return loss 10 dB or better from 2400 to 2483.5 MHz, board in its enclosure. | Mismatch loss under 0.5 dB | R3 |
+| RF2  | Matching values are computed from the measured antenna impedance. Boards ship with series parts 0 ohm and shunt parts not fitted. | - | R3 report shows the Smith chart before and after, and the values fitted |
+| RF3  | Conducted transmit power at the U.FL port within 2 dB of the level set in firmware. | Proposed | Spectrum analyzer through the U.FL path |
+| RF4  | Second harmonic (4.88 GHz, FCC restricted band) below -41 dBm EIRP, measured conducted. | FCC 15.209, pre-compliance only | Spectrum analyzer. The third harmonic at 7.33 GHz is reported as not measured if the analyzer stops at 6 GHz |
+| RF5  | Received signal strength within 3 dB of an ESP32-S3 module board at 10 m and 30 m line of sight. Free-space prediction at 30 m is -46 dBm. | Calc, link sheet; tolerance proposed | Range check, both boards at the same spot |
+| RF6  | One 0 ohm part selects antenna or U.FL, so every conducted number above is taken on the same board that later radiates. | Design rule | Schematic |
 
-Pin budget (39 usable)
+## 7. LoRa radio (915 MHz)
 
-| Function                                  | Pins |
-|-------------------------------------------|------|
-| USB D+ / D-                               | 2    |
-| CAN TX / RX                               | 2    |
-| RS-485/422 TX / RX / DE                   | 3    |
-| RS-232 TX / RX                            | 2    |
-| On-board SPI (SCK MOSI MISO)              | 3    |
-| LoRa NSS / BUSY / DIO1 / NRESET           | 4    |
-| Ethernet CS / INT                         | 2    |
-| microSD CS                                | 1    |
-| Expansion SPI (SCK MOSI MISO)             | 3    |
-| mikroBUS CS / INT / RST / PWM / AN        | 5    |
-| mikroBUS UART TX / RX                     | 2    |
-| I2C SDA / SCL (mikroBUS, Qwiic, header)   | 2    |
-| Boot button                               | 1    |
-| Status LED (one addressable RGB)          | 1    |
-| Header: second chip select, one GPIO      | 2    |
-| Total                                     | 35   |
-| Spare                                     | 4    |
+| ID   | Requirement | Source | Test |
+|------|-------------|--------|------|
+| LR1  | Output power at the SMA at least +20 dBm at the +22 dBm setting. | SX1262 +22 dBm less 2 dB for filter and switch (proposed) | R4 |
+| LR2  | Harmonics at 2745, 3660 and 4575 MHz (FCC restricted bands) below -41 dBm EIRP. Second harmonic at 1830 MHz at least 20 dB below the carrier in 100 kHz. | FCC 15.209 and 15.247, pre-compliance only | R4 |
+| LR3  | Supply current at each power setting within 15 percent of the datasheet figure (118 mA at +22 dBm). | SX1262 datasheet; tolerance proposed | R4 |
+| LR4  | Sensitivity within 3 dB of the datasheet: -124 dBm at SF7 and -137 dBm at SF12, 125 kHz. | SX1262 datasheet | R5, level at 1 percent packet error over 1000 packets per step |
+| LR5  | The match and filter use the Semtech SX1262MB1CAS values in 0603 where Semtech fits 0402. Any value changed to meet LR1 or LR2 is recorded with the measurement that required it. | docs/ref, Semtech BOM V1a | R4 |
 
-Two SPI buses on purpose: the on-board bus (LoRa, Ethernet, microSD)
-never leaves the board, and the expansion bus goes to the mikroBUS
-socket and header. A wiring mistake or a long jumper on the expansion
-side cannot disturb the radio or the network port.
+## 8. Coexistence
 
-All three UARTs are used (RS-485/422, RS-232, mikroBUS). The console
-is on USB serial/JTAG.
+The board has two switching regulators, an isolated DC-DC, a 25 MHz
+and a 40 MHz crystal next to two receivers. The 23rd harmonic of
+40 MHz (920 MHz) and the 37th harmonic of 25 MHz (925 MHz) fall inside
+the 902 to 928 MHz LoRa band.
 
-## Block plan
+| ID   | Requirement | Source | Test |
+|------|-------------|--------|------|
+| COX1 | LoRa sensitivity drops less than 3 dB with Ethernet, Wi-Fi, both bucks and the isolated RS-485 supply active, against all of them idle. | Lab book | H5 (R5 repeated) |
+| COX2 | Wi-Fi received signal strength and packet loss at a fixed 30 m position change by less than 3 dB and 1 percent between the same two states. | Proposed | Range check repeated |
+| COX3 | Every emission found on the near-field scan from 100 kHz to 3 GHz is named by source and frequency. | Lab book | H5 |
+| COX4 | Placement: bucks, Ethernet jack, W5500 crystal and the isolated supply are outside both RF sections. The 2.4 GHz antenna has an edge to itself with no copper on any layer under it. | Layout rule, tools/pcbgen/plan.py keep-outs | Layout check |
 
-Power
-- 24 V input on its own 2-pin 5.08 mm pluggable terminal, the same
-  style as Robust IO's supply input
-- The CAN connector's +V pin (5 V on Robust IO) is passed through
-  between the two CAN connectors and is not used to power this board
-  by default. A solder bridge can join it to the 5 V rail for a
-  light configuration
-- Input protection fitted on the board: an eFuse (reverse polarity,
-  over/undervoltage, current limit with auto-retry) and a surge clamp
-- Buck 24 V to 5 V: TPS54360B, rated 60 V and 3.5 A. 5 V feeds the
-  mikroBUS socket, the status LED and the 3.3 V stage
-- Buck 5 V to 3.3 V, 1.5 A class. Loads: radio transmit peaks,
-  Ethernet, LoRa transmit, microSD, expansion boards
-- LC filter on the chip's analog 3.3 V supply pins per Espressif's
-  schematic checklist
-- Status LED on 24 V, 5 V and 3.3 V
-- USB 5 V does not back-feed the 24 V or 5 V rails
+## 9. Test access and build
 
-CAN
-- Connector: Robust IO J4 pinout on a 4-pin 5.08 mm pluggable header
-  (Phoenix MSTBA 2,5/4-G-5,08 footprint): 1 CANH, 2 CANL, 3 +V, 4 GND.
-  Two of them in parallel so the bus passes through
-- 3.3 V CAN transceiver, 120 ohm termination selectable by solder
-  bridge
-- Default bit rate 250 kbit/s, the Robust IO tools' default
-- ESD protection on CANH and CANL
+| ID   | Requirement | Source | Test |
+|------|-------------|--------|------|
+| DFT1 | Bottom-side pogo pads: USB D+/D-, enable, boot, UART console, 24 V, 5 V, 3.3 V, ground. A board is programmed and checked without soldering. | - | Bring-up runner completes on a bare assembled board |
+| DFT2 | Keystone 5015 loops on CAN TX/RX, each UART, both SPI clocks, 3.3 V, 5 V, enable and reset. Larger points on 24 V and ground, and a ground point at each corner. | Probe access for P1, P4, P5, H3 | Each lab's probe point exists on the board |
+| DFT3 | The bring-up runner programs the board, checks each rail within 5 percent, loops each port back and writes a report file. | Tolerance proposed | Report committed per board serial |
+| BLD1 | Any part that may be changed during tuning or rework is 0603 or larger. Only fixed supply decoupling is 0402. | Hand rework with an iron | BOM check |
+| BLD2 | JLC assembles SMT only. Hand-fitted and marked NP: RJ45, terminal blocks, mikroBUS sockets, pin header, SMA connectors. | JLC assembly rules | BOM and assembly drawing |
+| MEC1 | Main board 100 x 100 mm, four mounting holes, four more for an enclosure lid. | Layout decision 19 Dec 2026 | Board outline |
 
-RS-485 / RS-422
-- One isolated full-duplex transceiver with its own isolated supply.
-  Four terminals (A, B, Y, Z) plus isolated ground
-- Isolation barrier across the part: no copper on any layer under it,
-  creepage kept between the field side and the logic side
-- The isolated supply is a noise source in the hundreds of MHz. It is
-  placed on the far side of the board from both radios and is included
-  in RF measurement 6
-- Default is 2-wire RS-485: two solder jumpers, bridged as built, join
-  A to Y and B to Z
-- RS-422 and 4-wire RS-485: cut both jumpers
-- Driver enable from a GPIO, receiver always enabled
-- 120 ohm termination and bias resistors selectable by solder bridge
-- ESD/surge protection on all four lines
+## 10. Firmware
 
-RS-232
-- 3.3 V RS-232 transceiver with charge pump, TX, RX and ground on a
-  terminal block
-- ESD protection on both lines
+ESP-IDF project in firmware/. Each line is accepted by the test named.
 
-Ethernet
-- W5500 (MAC and PHY in one chip) on the on-board SPI bus, 25 MHz
-  crystal
-- RJ45 with integrated magnetics and link/activity LEDs
-- 100 ohm differential pairs from the W5500 to the jack, short and
-  length-matched, geometry from the JLC calculator
-- Reset tied to the system reset
+| ID   | Requirement | Test |
+|------|-------------|------|
+| FW1  | Over USB the board is a CAN adapter that python-can opens (gs_usb). The robustio CLI, dashboards, Modbus server and canweb run unchanged. | robustio CLI reads a Robust IO board through the bridge with no code change |
+| FW2  | The same adapter over Wi-Fi and Ethernet as a TCP CAN socket. | Same test over each link |
+| FW3  | No frame loss at 250 kbit/s with the bus fully loaded, on USB and Ethernet. | 100,000 frames sent with a sequence counter, zero missing (proposed) |
+| FW4  | JSON interface (bus view, send, log, port configuration) with identical commands over USB, Wi-Fi and Ethernet. | One host test script passes on all three links |
+| FW5  | SPI and I2C transaction commands: write these bytes, read N back, chip select and clock rate as parameters. | A Qwiic sensor and a Click board are read from a host script with no firmware change |
+| FW6  | RS-485/422 and RS-232: raw byte passthrough, then Modbus RTU to JSON. | Loopback, 1 MB, zero errors; a Modbus register read from a known device |
+| FW7  | LoRa point-to-point link between two bridges carrying CAN frames. LoRaWAN is not planned. | Two boards, frames in one side out the other, loss rate reported against received signal level |
+| FW8  | CAN traffic logged to microSD. | Log of a 100,000 frame run compared with the sent list (proposed) |
+| FW9  | Wi-Fi credentials set over Bluetooth LE. MQTT publishing of decoded frames. Firmware update over the air. | Each demonstrated once, with the steps recorded |
 
-microSD
-- Push-push socket on the on-board SPI bus
+Build order: CAN over USB and Wi-Fi, Ethernet, serial ports, SPI/I2C
+commands, LoRa, SD logging.
 
-USB
-- USB-C, device only, to the chip's USB pins
-- ESD protection, 5.1 k resistors on CC1 and CC2
+## 11. Design choices and the number behind each
 
-Expansion
-- mikroBUS socket: expansion SPI, I2C, UART, CS, INT, RST, PWM, AN,
-  3.3 V, 5 V, ground
-- Qwiic connector on the same I2C bus, with pull-ups on the board
-- Pin header carrying expansion SPI, a second chip select, I2C, one
-  GPIO, 3.3 V, 5 V and ground, placed so a logic analyzer clips on
-- Series resistors on the expansion SPI lines
+| Choice | Reason |
+|--------|--------|
+| ESP32-S3FN8, not ESP32-C6 | 35 signals are assigned (docs/pinmap.md). The S3 has 39 usable pins, the C6 at most 30. Flash is inside the package, so there is no fast memory routing. |
+| W5500 | MAC and PHY in one part on SPI. The ESP32-S3 has no Ethernet MAC of its own. |
+| ADM2587E | Signal and power isolation in one part, 3.3 V logic. Limits the port to 500 kbit/s, which covers Modbus RTU and excludes PROFIBUS at 1.5 Mbit/s. |
+| TPS54360B (60 V) | A 24 V supply surges above the 36 V rating of the part first chosen. The TVS clamps under 60 V. |
+| TPS26600 eFuse, no fuse | Sets PWR1 to PWR3 with resistors and recovers by itself. |
+| 7628 stackup | A 50 ohm line is 0.35 mm wide, close to the pad width of the RF parts. On 3313 it is 0.17 mm, and a 0.02 mm etch error moves the impedance about twice as far. |
+| Two SPI buses | SPI2 above. |
+| U.FL test path on a shared-pad selector | RF6 above. |
+| SMA for LoRa, PCB antenna for 2.4 GHz | A 915 MHz quarter wave is 82 mm in air and does not fit a 100 mm board edge beside the 2.4 GHz keep-out. The 2.4 GHz inverted-F fits in 22 x 6 mm. |
+| Separate coupon board | SI1 to SI5 need every line to run edge to edge with an SMA at each end. Kept off the 100 x 100 mm outline (decision 20 Dec 2026). |
 
-2.4 GHz RF chain, in order from the chip
-1. Chip-side CLC matching network, 0201 parts, placed at the pin
-2. 50 ohm microstrip on L1
-3. Path selector: one 0 ohm part on shared pads, fitted one way for the
-   antenna and the other way for the test connector
-4a. Antenna path: second CLC matching network at the antenna feed,
-    then a PCB inverted-F antenna at the board edge with copper removed
-    on all layers under it
-4b. Test path: U.FL connector for conducted measurements
-5. ESD protection footprint at the antenna feed
+## 12. Not in rev A
 
-LoRa RF chain (915 MHz)
-1. SX1262 bare chip, with the TCXO and the DC-DC inductor from
-   Semtech's reference design
-2. Transmit matching and harmonic filter network, receive matching
-   network, and RF switch, starting from the reference design values
-3. 50 ohm microstrip to an SMA edge connector for an external antenna
-4. Kept on the opposite side of the board from the 2.4 GHz antenna
+| Item | Reason |
+|------|--------|
+| CAN FD, second CAN port | The ESP32-S3 has one classic CAN controller. CAN FD needs an MCP2518FD on SPI. No device on the present bus uses FD. |
+| 802.15.4 (Thread, Zigbee) | Not in the ESP32-S3. |
+| Isolated CAN, isolated RS-232 | Their bus partners share this board's ground. Rev B if that changes. |
+| USB host | Needs a 5 V bus switch. |
+| Power over Ethernet | Changes the jack and the input stage. |
+| EtherCAT, PROFIBUS, Linux, analog and relay I/O | Each needs a different processor or PHY. |
+| DDR and multi-gigabit pairs | Nothing on an ESP32-S3 runs that fast. Belongs to the compute module board. |
+| Radiated emissions, antenna pattern, ESD gun, hipot | Need a chamber or equipment not on the bench. Reports say "pre-compliance" wherever a regulatory limit is quoted. |
 
-Placement rule: the two bucks, the Ethernet jack and the W5500 crystal
-stay away from both RF sections. The 2.4 GHz antenna gets a board edge
-to itself.
+## 13. Limits on use
 
-User interface
-- Boot and reset buttons
-- One addressable RGB status LED, plus the rail LEDs and the RJ45 LEDs
+- Two bare-chip radios mean the board has no FCC certification and is
+  not for sale. A version for sale would use pre-certified modules.
+- LoRa matching is for 915 MHz (US band).
 
-Design for test
-- Bottom-side pogo pads: USB D+/D-, enable, boot, UART console, 24 V,
-  5 V, 3.3 V, ground
-- Bring-up runner in the host tools: programs the board, checks each
-  rail, loops each port back, and writes a report
+## 14. Open items
 
-Mechanical and test (standing rules)
-- Keystone 5015 test loops on CAN TX/RX, each UART, both SPI clocks,
-  3.3 V, 5 V, enable and reset; larger test points on 24 V and ground;
-  a ground point at each corner
-- Four board mounting holes plus a separate set for an enclosure lid
-- JLC assembly is SMT only. Hand-fitted after delivery: RJ45, terminal
-  blocks, mikroBUS sockets, pin header, SMA connectors
-- Breakaway test coupon section, defined in docs/stackup.md
-
-## Firmware (ESP-IDF)
-
-- First job: be a CAN interface that python-can can open, so the
-  existing robustio CLI, dashboards, Modbus server and canweb run
-  unchanged on a Mac or PC with the bridge as their adapter:
-  - over USB as a gs_usb (candleLight) device
-  - over Wi-Fi and Ethernet as a TCP CAN socket (socketcand or slcan
-    over TCP; pick one at implementation)
-- Second job: the bridge's own JSON interface (bus view, send, log,
-  port configuration), reachable over Wi-Fi, Ethernet and USB with the
-  same commands on each. canweb's HTTP API (/api/bus, /api/send,
-  /api/log, /events) is the model for the CAN part
-- MQTT publishing of decoded frames, as listed in the Robust IO
-  roadmap
-- Wi-Fi credentials provisioned over Bluetooth LE
-- RS-485/RS-422 and RS-232: raw byte passthrough first, Modbus RTU to
-  JSON second
-- Expansion SPI and I2C: transaction commands (write these bytes, read
-  N back, with chip select and speed as parameters), so a host script
-  can drive a new chip directly
-- LoRa: point-to-point link between two bridges first (a wired bus
-  extended over LoRa). LoRaWAN is not planned
-- microSD: bus traffic logging
-- Over-the-air firmware update
-- Build order: CAN over USB and Wi-Fi, then Ethernet, then the serial
-  ports, then SPI/I2C commands, then LoRa, then SD logging. Each step
-  is usable on its own
-
-## RF measurement plan
-
-These results are the point of the RF sections, so they are
-requirements.
-
-1. Coupon lines: impedance and loss against the calculated values.
-2. 2.4 GHz conducted, through the U.FL path: transmit power and
-   harmonics with the spectrum analyzer. The second and third
-   harmonics are at 4.9 and 7.3 GHz; the third is out of reach of a
-   6 GHz unit and will be stated as not measured.
-3. Antenna match: S11 at the antenna feed across 2.40 to 2.4835 GHz
-   before tuning, then after choosing matching values. Target: return
-   loss better than 10 dB across the band.
-4. Range check: received signal strength at fixed distances against a
-   module-based ESP32-S3 board as the reference.
-5. LoRa, conducted at the SMA: output power at 915 MHz, second and
-   third harmonics (1.83 and 2.75 GHz), and S11 of the transmit path.
-   All of this is within reach of a 3 GHz VNA and spectrum analyzer.
-6. Wi-Fi receive sensitivity with Ethernet, the bucks and the isolated
-   RS-485 supply running against all of them idle, to show whether the board's own noise
-   costs range.
-
-Equipment to buy: a VNA that covers 3 GHz or more (NanoVNA V2 or
-LiteVNA class), a U.FL to SMA cable, and SMA calibration standards.
-
-## Limits
-
-- A bare-chip radio needs its own FCC certification before sale, and
-  this board has two. It is for development and demonstration. A
-  version for sale would use pre-certified modules on the same layout.
-- LoRa frequency is 915 MHz (US band). Other regions need different
-  matching values.
-- No radiated emissions or antenna pattern measurements. Those need a
-  chamber.
-
-## Open questions
-
-1. Connectors: Phoenix parts as on Robust IO rev A, or the LCSC-stocked
-   equivalents its roadmap calls for. Same footprint either way.
-2. TCP CAN protocol: socketcand or slcan over TCP.
-3. Board outline and enclosure: no size constraint stated yet. With an
-   RJ45, a mikroBUS socket and terminal blocks, expect roughly
-   100 x 80 mm before layout.
-4. Buck regulator part numbers for the 5 V and 3.3 V stages.
-5. Power over Ethernet: not planned. Say if wanted, because it changes
-   the jack and the input power stage.
-6. Isolated RS-485 part: integrated transceiver with isolated power,
-   or a digital isolator plus a separate isolated supply.
+1. Limits marked "proposed" above need a yes or a different number:
+   PWR9, 232-1, USB1, SD1, RF3, RF5, LR1, LR3, COX2, DFT3, FW3, FW8.
+2. 485-4 and 485-5 are expected to fail as designed. Decide before the
+   order (390 ohm bias, 0805 termination) or after P5.
+3. CPWG coupon geometry and the final 50 ohm width come from the JLC
+   calculator on the order page.
+4. TCP CAN protocol for FW2: socketcand or slcan over TCP.
+5. Analyzer reach above 6 GHz decides whether RF4 covers the third
+   harmonic.
