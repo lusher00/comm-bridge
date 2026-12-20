@@ -1,0 +1,6 @@
+{
+  "folders": [
+    { "name": "firmware", "path": "." },
+    { "name": "docs", "path": "../docs" }
+  ]
+}

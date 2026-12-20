@@ -1,0 +1,8 @@
+{
+  "idf.currentSetup": "${env:HOME}/.espressif/v6.1.1/esp-idf",
+  "idf.flashType": "UART",
+  "idf.openOcdConfigs": ["board/esp32s3-builtin.cfg"],
+  "C_Cpp.default.compileCommands": "${workspaceFolder}/build/compile_commands.json",
+  "files.associations": { "sdkconfig*": "properties" },
+  "search.exclude": { "build": true, "managed_components": true }
+}
