@@ -1,6 +1,6 @@
 # comm-bridge: ESP32-S3FN8 pin map (rev A draft 1)
 
-39 usable GPIO. 35 assigned, 4 spare.
+39 usable GPIO. 36 assigned, 3 spare (all strapping pins).
 
 | GPIO | Chip pin | Net          | Function                         | Note |
 |------|----------|--------------|----------------------------------|------|
@@ -42,7 +42,7 @@
 | 45   | 51       | GPIO45_SPARE | Spare, test pad                  | Strapping pin |
 | 46   | 52       | GPIO46_SPARE | Spare, test pad                  | Strapping pin |
 | 47   | 37       | MB_RX        | mikroBUS UART RX                 | |
-| 48   | 36       | GPIO48_SPARE | Spare, on header pin 12          | |
+| 48   | 36       | LED2_IO48    | Status LED 2 (D203, yellow)      | High = on. Also on header pin 12 |
 
 GPIO27 to GPIO32 (chip pins 30 to 35) belong to the in-package flash
 and are not connected.

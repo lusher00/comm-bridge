@@ -470,7 +470,7 @@ def write_canvas(cv, proj, outdir, glob, rev, date):
         pinl = '\n'.join(f'    (pin "{n}" (uuid {U()}))' for n in pl.pins)
         mir = ' (mirror y)' if pl.mirror else ''
         items.append(f'''  (symbol (lib_id "{p.libid}") (at {pl.x:g} {pl.y:g} {pl.rot}){mir} (unit 1)
-    (in_bom yes) (on_board yes) (dnp {'yes' if p.dnp else 'no'}) (uuid {U()})
+    (in_bom yes) (on_board {'no' if getattr(p, 'off_board', False) else 'yes'}) (dnp {'yes' if p.dnp else 'no'}) (uuid {U('sym:' + ref)})
 {chr(10).join(props)}
 {pinl}
 {inst(ref)}

@@ -62,10 +62,21 @@ Type: E = extended (setup fee per unique part), B = basic. Every IC and connecto
 | C113 | 1 uF 100 V 1206 |
 | R113 | 8.06k 1% 0603 (eFuse current limit) |
 | R101-R109, R404 | 1% E96 values: 196k, 53.6k, 10.2k, 294k, 43.2k, 453k, 12.4k |
+| R115, R116 | 0R 2512 metal-strip jumper, Vishay WSL251200000ZEA9 (rail isolation links). If JLC has no stock, a thick-film 2512 0R is rated about 2 A, which is enough for the 3.3 V rail but marginal for 5 V |
+| R504, R505 | 120R 0805 (RS-485 termination, 0805 for the power) |
+| R506, R507 | 390R 0603 (RS-485 bias) |
+| U601, U602, U603 | 74LVC2G04GW,125 dual inverter, SOT-363 (activity LED buffers). Stock not checked yet |
+| D601-D606, D203, D301, D504 | 0603 LEDs: green (D601, D603, D605, D301, D504), yellow (D602, D604, D606, D203) |
+| R606-R611 | 470R 0603 |
 
 Everything else (100 nF, 1 uF, 10 uF, 10 nF, 1 nF, 18 pF, 10 pF, 47 pF, 4.7 nF caps;
 10k, 100k, 5.1k, 2.2k, 1k, 680, 330, 120, 100, 33, 0R, 1M resistors; resistors are all 0603,
 capacitors 0402 or 0603) should be basic.
 
-## Not orderable yet
-RF matching parts marked REF/TUNE (LoRa ladder, Ethernet line network, 2.4 GHz match) have no values yet.
+## LoRa RF and Ethernet line parts (all 0603)
+LoRa, from the Semtech SX1262MB1CAS parts list. C0G capacitors, wire-wound inductors, tight tolerance:
+47 nF, 47 pF, 39 pF (x2), 5.6 pF, 3.3 pF (x2), 3.0 pF, 2.4 pF, 1.8 pF (x2); 47 nH, 15 nH, 9.1 nH, 4.7 nH, 2.5 nH; one 0 ohm link.
+Ethernet, from the WIZnet W5500 reference: 49.9 ohm 1% (x2), 82 ohm 1% (x2), 10 ohm 1%, 22 nF, 10 nF, 6.8 nF (x2).
+
+## Not placed (NP)
+The 2.4 GHz matching parts are set on the VNA: series parts 0 ohm, shunt parts NP. C308 and C321 on the LoRa sheet are NP as in the Semtech build.

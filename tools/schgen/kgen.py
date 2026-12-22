@@ -6,8 +6,15 @@ KLIB = '/usr/share/kicad/symbols'
 PROJECT = 'comm-bridge'
 GRID = 1.27
 
-def U():
-    return str(uuid.uuid4())
+_NS = uuid.UUID('6f1d7c1e-5b0a-4c57-9b7e-0c0b1d9e2a10')
+_n = [0]
+def U(key=None):
+    """Stable ids: the same key gives the same id on every build, so the board keeps its links
+    to the symbols. Items without a key (wires, pins, text) are numbered in build order."""
+    if key is None:
+        _n[0] += 1
+        key = f'item{_n[0]}'
+    return str(uuid.uuid5(_NS, key))
 
 def snap(v):
     return round(round(v / GRID) * GRID, 4)
@@ -183,8 +190,8 @@ class Sheet:
         self.name, self.fname, self.title, self.paper = name, fname, title, paper
         self.groups = []   # (title, [parts])
         self.notes = []
-        self.uuid = U()
-        self.sheet_uuid = U()
+        self.uuid = U('page:' + fname)
+        self.sheet_uuid = U('sheet:' + fname)
 
     def group(self, title, parts, note=None):
         self.groups.append((title, parts, note))
@@ -194,7 +201,7 @@ class Project:
         self.title, self.rev = title, rev
         self.custom = dict(custom)
         self.sheets = []
-        self.root_uuid = U()
+        self.root_uuid = U('root')
 
     def all_parts(self):
         for s in self.sheets:

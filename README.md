@@ -17,8 +17,10 @@ docs/schematic-review.md for what is still open). Layout not started.
 - docs/parts.md          part selection and stock status
 - docs/pinmap.md         ESP32-S3 pin assignment
 - docs/schematic-review.md  what is still open in the schematic
+- docs/design-calcs.pdf  design calculation book (22 sheets)
 - tools/schgen/          schematic generator (design.py is the design)
 - tools/impedance.py     the calculation behind docs/stackup.md
+- tools/calcbook/        builds the calculation book (calcs.py holds the numbers)
 - hardware/              KiCad project (schematic draft 2)
 - firmware/              ESP-IDF project (not created yet)
 

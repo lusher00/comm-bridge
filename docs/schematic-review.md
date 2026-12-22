@@ -4,21 +4,20 @@ Generated 19 Dec 2026 by tools/schgen (design.py = parts and nets,
 layout.py = placement and wiring). 267 parts on 7 sheets, drawn wired.
 Render: docs/schematic-A-draft2.pdf.
 The netlist KiCad exports from the generated files was compared with
-the intended nets: 160 nets, 0 mismatches. That proves the drawing
+the intended nets: 158 nets, 0 mismatches. That proves the drawing
 matches the design script. It does not prove the design is right. The
 items below are what still has to be closed.
 
 ## Open before layout (blocking)
 
-1. LoRa RF network (lora sheet, parts marked REF): values and exact
-   topology from Semtech reference design PCB_E428V03A (SX1262,
-   902-928 MHz). The sheet has a footprint ladder for transmit and
-   receive; it has to be made to match the reference element for
-   element.
-2. LoRa RF switch: which port CTRL-high selects, and whether PE4259 is
-   the part to buy or a current equivalent.
-3. Ethernet line network (network sheet, parts marked REF): resistor
-   and capacitor values from the WIZnet W5500 reference schematic.
+1. Closed. LoRa RF network matches the Semtech SX1262MB1CAS circuit
+   part for part, with values from its parts list (BOM V1a, in
+   docs/ref/). Semtech fits 0402 parts and these are 0603, so the
+   match and harmonics are confirmed on the VNA after assembly.
+2. Closed. PE4259 is wired as the Semtech design: RF1 transmit, RF2
+   receive, DIO2 on CTRL.
+3. Closed. Ethernet line network is wired and valued as the WIZnet
+   W5500 reference schematic (external magnetics, v1.1).
 4. HR911105A LED pin order.
 5. TPS54360B compensation values (R104, C108, C109) against the
    datasheet design example.
@@ -36,7 +35,7 @@ items below are what still has to be closed.
 
 - 2.4 GHz chip-side and antenna-side matching parts. Boards ship with
   series parts 0 ohm and shunt parts not fitted.
-- LoRa antenna-port matching parts, same starting state.
+- LoRa match and antenna-port filter: fitted with the Semtech values, checked on the VNA.
 - 40 MHz crystal load capacitors (set from the crystal's CL before
   ordering, trimmed after).
 
@@ -53,10 +52,29 @@ items below are what still has to be closed.
 - Input TVS D102 is SMBJ33CA, bidirectional so a reversed supply does
   not conduct through it. D101 (B360A) sits across the eFuse output.
 - Any part that may be changed by hand is 0603 or larger: all
-  resistors, inductors, and the REF, TUNE and small-value capacitors.
+  resistors, inductors, and the RF and small-value capacitors.
   Only fixed supply decoupling capacitors are 0402.
 - Status LED runs from 5 V with a 74AHCT1G125 level shifter. The LED
   is specified for 3.7 V minimum.
+- Each buck has a rail isolation link after its output capacitors and
+  feedback divider: R115 on +5V, R116 on +3V3. They are 0R parts on a
+  2512 footprint (metal-strip jumper, far above the rail current). A
+  2512 was chosen over a bridged solder jumper because it lifts and
+  refits cleanly many times, and a 2512 shunt can be fitted in its
+  place to measure the rail current. With a link lifted the buck still
+  regulates (its feedback is on the buck side), and the rail can be
+  fed from the bench at TP102 or TP103, which sit on the load side
+  with the rail LED.
+- RS-485 bias resistors R506/R507 are 390R so the idle bus sits above
+  the 200 mV receiver threshold with both terminations fitted.
+  Terminations R504/R505 are 0805 for the dissipation.
+- LEDs: every rail has one (24 V, 5 V, 3.3 V, the LoRa rail D301 and
+  the isolated RS-485 supply D504, which returns to ISO_GND). D203 is a
+  second status LED on GPIO48. CAN, RS-485 and RS-232 each have a TX
+  (green) and RX (yellow) activity LED, driven through a 74LVC2G04
+  (U601-U603) from the 3.3 V logic lines so the lines are not loaded.
+  They light while a line is low, with no pulse stretching, so short
+  frames show as a faint flicker.
 - RS-485 defaults to 2-wire (solder jumpers bridged). Cut two jumpers
   for RS-422 or 4-wire.
 - RS-232 uses the UART0 pins, so the boot ROM's messages appear on the

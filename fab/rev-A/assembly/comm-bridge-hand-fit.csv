@@ -1,0 +1,12 @@
+Designator,Value,Footprint
+D202,WS2812B-2020,LED_WS2812B-2020_PLCC4_2.0x2.0mm
+J101,24V IN,"PhoenixContact_MSTBA_2,5_2-G-5,08_1x02_P5.08mm_Horizontal"
+J301,SMA 915MHz,SMA_Amphenol_132289_EdgeMount
+J403,HR911105A,RJ45_Hanrun_HR911105A_Horizontal
+J501,CAN A,"PhoenixContact_MSTBA_2,5_4-G-5,08_1x04_P5.08mm_Horizontal"
+J502,CAN B,"PhoenixContact_MSTBA_2,5_4-G-5,08_1x04_P5.08mm_Horizontal"
+J503,RS-485/422,"PhoenixContact_MC_1,5_5-G-3.5_1x05_P3.50mm_Horizontal"
+J504,RS-232,"PhoenixContact_MC_1,5_3-G-3.5_1x03_P3.50mm_Horizontal"
+J601,mikroBUS L,PinSocket_1x08_P2.54mm_Vertical
+J602,mikroBUS R,PinSocket_1x08_P2.54mm_Vertical
+J604,EXP,PinHeader_2x07_P2.54mm_Vertical

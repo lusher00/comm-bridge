@@ -26,3 +26,7 @@ firmware/dependencies.lock
 
 # Generated-draft snapshots
 hardware/*.zip
+
+# KiCad local history and large vendor reference files
+hardware/.history/
+docs/ref/

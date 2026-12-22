@@ -72,5 +72,6 @@ Rule from Ryan: use the right part, not the cheapest one.
 
 ## Not yet selected
 
-The REF and TUNE passive values (LoRa RF network, Ethernet line
-network, 2.4 GHz match). See docs/schematic-review.md.
+Nothing. LoRa RF values come from the Semtech SX1262MB1CAS parts list and
+Ethernet line values from the WIZnet W5500 reference. The 2.4 GHz match
+is set on the VNA. See docs/schematic-review.md.

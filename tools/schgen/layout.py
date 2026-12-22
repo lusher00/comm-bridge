@@ -74,7 +74,7 @@ def power(cv):
     # ---- 5 V buck
     cx, cy = 26, 58
     cv.box('5 V buck: TPS54360B (60 V, 3.5 A), 500 kHz',
-           'FB 0.8 V -> 5.0 V. UVLO on at about 9 V, off at about 8 V.\nCHECK: compensation R104/C108/C109 against the TPS54360B datasheet design example.')
+           'FB 0.8 V -> 5.0 V. UVLO on at about 9 V, off at about 8 V.\nR115 is the rail isolation link (2512): lift it to split the buck from the +5V rail, inject at TP102.\nCHECK: compensation R104/C108/C109 against the TPS54360B datasheet design example.')
     cv.place('U101', cx * u, cy * u, ref_at=((cx - 3) * u, (cy - 5.9) * u), val_at=((cx - 3) * u, (cy - 4.9) * u))
     xl = cx - 18
     ey = cv.P('U101', 3)[1] / u          # EN row
@@ -94,16 +94,19 @@ def power(cv):
     cv.wire(('U101', 8), pt(cx + 20, cy))
     hang(cv, 'D103', cx + 13, cy, 'BUCK5_SW')
     cv.two('L101', (cx + 20) * u, cy * u, 'h', first='BUCK5_SW')
-    shunts(cv, ['C105', 'C106', 'C107'], cx + 27, cy, '+5V')
+    shunts(cv, ['C105', 'C106', 'C107'], cx + 27, cy, '+5V_BUCK')
     xd = cx + 55
-    stack(cv, ['R102', 'R103'], xd, cy, '+5V')
+    stack(cv, ['R102', 'R103'], xd, cy, '+5V_BUCK')
     fb = cy + 22
     cv.wire(('U101', 5), pt(cx + 5, cy + 3), pt(cx + 5, fb), pt(xd - 3, fb), pt(xd - 3, cy + 5), pt(xd, cy + 5))
-    stack(cv, ['R111', 'D105'], xd + 7, cy, '+5V')
-    tp(cv, 'TP102', xd + 14, cy)
-    cv.wire(pt(cx + 23, cy), pt(xd + 19, cy), pt(xd + 19, cy - 2))
-    cv.power('+5V', pt(xd + 19, cy - 2))
-    cv.flag(pt(cx + 25, cy))
+    # isolation link, then the rail: LED, bench injection point, power symbol
+    cv.wire(pt(cx + 23, cy), pt(xd + 4, cy))
+    cv.two('R115', (xd + 4) * u, cy * u, 'h', first='+5V_BUCK').above = True
+    cv.flag(pt(xd + 9, cy))
+    stack(cv, ['R111', 'D105'], xd + 13, cy, '+5V')
+    tp(cv, 'TP102', xd + 20, cy)
+    cv.wire(pt(xd + 7, cy), pt(xd + 25, cy), pt(xd + 25, cy - 2))
+    cv.power('+5V', pt(xd + 25, cy - 2))
     # compensation
     cv.wire(('U101', 6), pt(cx + 8, cy + 1), pt(cx + 8, cy + 8))
     hang(cv, 'C109', cx + 8, cy + 8, 'BUCK5_COMP')
@@ -112,7 +115,7 @@ def power(cv):
 
     # ---- 3.3 V buck
     cx, cy = 26, 96
-    cv.box('3.3 V buck: TLV62569 (2 A), 1.5 MHz', 'FB 0.6 V -> 3.32 V.')
+    cv.box('3.3 V buck: TLV62569 (2 A), 1.5 MHz', 'FB 0.6 V -> 3.32 V.\nR116 is the rail isolation link (2512): lift it to split the buck from the +3V3 rail, inject at TP103.')
     cv.place('U102', cx * u, cy * u, ref_at=((cx - 3) * u, (cy - 5.3) * u), val_at=((cx - 3) * u, (cy - 4.3) * u))
     vin = cv.P('U102', 4)  # (cx-3, cy-1)
     cv.wire(vin, pt(cx - 19, cy - 1), pt(cx - 19, cy - 3))
@@ -124,15 +127,17 @@ def power(cv):
     sw = cv.P('U102', 3)
     cv.two('L102', (cx + 6) * u, (cy - 1) * u, 'h', first='BUCK3_SW').above = True
     cv.wire(sw, pt(cx + 6, cy - 1))
-    shunts(cv, ['C111', 'C112'], cx + 16, cy - 1, '+3V3')
+    shunts(cv, ['C111', 'C112'], cx + 16, cy - 1, '+3V3_BUCK')
     xd = cx + 32
-    stack(cv, ['R108', 'R109'], xd, cy - 1, '+3V3')
+    stack(cv, ['R108', 'R109'], xd, cy - 1, '+3V3_BUCK')
     cv.wire(('U102', 5), pt(cx + 5, cy), pt(cx + 5, cy + 12), pt(xd - 3, cy + 12), pt(xd - 3, cy + 4), pt(xd, cy + 4))
-    stack(cv, ['R112', 'D106'], xd + 7, cy - 1, '+3V3')
-    tp(cv, 'TP103', xd + 14, cy - 1)
-    cv.wire(pt(cx + 9, cy - 1), pt(xd + 19, cy - 1), pt(xd + 19, cy - 3))
-    cv.power('+3V3', pt(xd + 19, cy - 3))
-    cv.flag(pt(cx + 13, cy - 1))
+    cv.wire(pt(cx + 9, cy - 1), pt(xd + 4, cy - 1))
+    cv.two('R116', (xd + 4) * u, (cy - 1) * u, 'h', first='+3V3_BUCK').above = True
+    cv.flag(pt(xd + 9, cy - 1))
+    stack(cv, ['R112', 'D106'], xd + 13, cy - 1, '+3V3')
+    tp(cv, 'TP103', xd + 20, cy - 1)
+    cv.wire(pt(xd + 7, cy - 1), pt(xd + 25, cy - 1), pt(xd + 25, cy - 3))
+    cv.power('+3V3', pt(xd + 25, cy - 3))
 
     # ---- ground test points and mounting holes
     cv.box('Ground test points (one per corner)')
@@ -307,6 +312,13 @@ def mcu(cv):
     p4 = cv.P('D202', 4)
     cv.wire(p4, (p4[0], (uy - 5) * u), pt(ux + 24, uy - 5)); hang(cv, 'C218', ux + 24, uy - 5, '+5V')
     cv.wire(pt(ux + 20, uy - 5), pt(ux + 20, uy - 6)); cv.power('+5V', pt(ux + 20, uy - 6))
+    # second status LED, plain, driven high by GPIO48 (also on the expansion header)
+    ly = uy + 7
+    cv.wire(pt(ux + 4, ly), pt(ux + 6, ly)); lab(cv, 'LED2_IO48', ux + 4, ly, 'left')
+    e = ser(cv, 'R207', ux + 6, ly, 'LED2_IO48')
+    cv.wire(pt(*e), pt(e[0] + 4, ly))
+    e = ser(cv, 'D203', e[0] + 4, ly, 'LED2_A')
+    cv.wire(pt(*e), pt(e[0] + 3, ly), pt(e[0] + 3, ly + 1)); cv.power('GND', pt(e[0] + 3, ly + 1))
 
     cv.box('Spare and strapping pins on pads, probe points')
     testpoints(cv, 10, 100, ['TP201', 'TP202', 'TP203', 'TP204', 'TP205', 'TP206'])
@@ -333,6 +345,11 @@ def lora(cv):
     cv.wire(pt(*e), pt(e[0] - 3, R), pt(e[0] - 3, R - 1)); cv.power('+3V3', pt(e[0] - 3, R - 1))
     cv.flag(pt(cx - 3, R))
     lab(cv, '+3V3_LORA', cx + 2, R)
+    cv.wire(pt(cx - 25, R), pt(cx - 25, R - 4), pt(cx - 23, R - 4))
+    e = ser(cv, 'R306', cx - 23, R - 4, '+3V3_LORA')
+    cv.wire(pt(*e), pt(e[0] + 4, R - 4))
+    e = ser(cv, 'D301', e[0] + 4, R - 4, 'LEDLORA_A')
+    cv.wire(pt(*e), pt(e[0] + 3, R - 4), pt(e[0] + 3, R - 3)); cv.power('GND', pt(e[0] + 3, R - 3))
     # TCXO
     ty = cy - 6
     tx = cx - 28
@@ -359,47 +376,56 @@ def lora(cv):
     cv.two('L301', (cx + 14) * u, (cy - 11) * u, 'h', first='LORA_DCC')
     cv.wire(pt(cx + 17, cy - 11), pt(cx + 19, cy - 11), pt(cx + 19, cy - 14))
     hang(cv, 'C304', cx + 23, cy - 14)
-    # PA supply and TX filter
-    cv.wire(('U301', 24), pt(cx + 15, cy - 3))
-    cv.two('L302', (cx + 15) * u, (cy - 3) * u, 'h', first='LORA_VR_PA')
-    cv.wire(pt(cx + 18, cy - 3), pt(cx + 20, cy - 3), pt(cx + 20, cy))
-    cv.wire(pt(cx + 13, cy - 3), pt(cx + 13, cy - 6), pt(cx + 15, cy - 6))
-    ser(cv, 'C307', cx + 15, cy - 6, 'LORA_VR_PA'); cv.placed['C307'].above = True
+    # PA supply and TX filter, drawn as the Semtech application schematic
+    yv = cy - 3                      # VR_PA row (pin 24)
+    n1 = cx + 35                     # node where L1, L2 and C3 meet
+    cv.wire(('U301', 24), pt(cx + 29, yv))
+    cv.wire(pt(cx + 13, yv), pt(cx + 13, yv - 3), pt(cx + 15, yv - 3))
+    e = ser(cv, 'C307', cx + 15, yv - 3, 'LORA_VR_PA'); cv.placed['C307'].above = True
+    cv.wire(pt(*e), pt(e[0] + 1, yv - 3)); cv.power('GND', pt(e[0] + 1, yv - 3), 'right')
+    cv.wire(pt(cx + 24, yv), pt(cx + 24, yv - 3), pt(cx + 26, yv - 3))
+    e = ser(cv, 'C319', cx + 26, yv - 3, 'LORA_VR_PA'); cv.placed['C319'].above = True
+    cv.wire(pt(*e), pt(e[0] + 1, yv - 3)); cv.power('GND', pt(e[0] + 1, yv - 3), 'right')
+    e = ser(cv, 'L302', cx + 29, yv, 'LORA_VR_PA'); cv.placed['L302'].above = True
+    cv.wire(pt(*e), pt(n1, yv), pt(n1, cy))
     e = ser(cv, 'L303', cx + 27, cy, 'LORA_RFO')
     cv.wire(('U301', 23), pt(cx + 27, cy))
-    x = e[0] + 2
-    for c, l, n in (('C308', 'L304', 'LTX1'), ('C309', 'L305', 'LTX2')):
-        hang(cv, c, x, cy)
-        e2 = ser(cv, l, x + 3, cy, n)
-        cv.wire(pt(*e), pt(x + 3, cy)); e = e2; x = e[0] + 2
-    hang(cv, 'C310', x, cy)
-    e2 = ser(cv, 'C311', x + 3, cy, 'LTX3')
-    cv.wire(pt(*e), pt(x + 3, cy))
-    sx = e2[0] + 10                 # switch centre
+    xn = n1 + 4                      # notch start
+    cv.wire(pt(*e), pt(xn + 2, cy))
+    hang(cv, 'C308', n1 + 2, cy)
+    e = ser(cv, 'L304', xn + 2, cy, 'LTX1')
+    cv.wire(pt(xn, cy), pt(xn, cy - 4), pt(xn + 2, cy - 4))
+    e4 = ser(cv, 'C320', xn + 2, cy - 4, 'LTX1'); cv.placed['C320'].above = True
+    n2 = e[0] + 2
+    cv.wire(pt(*e4), pt(n2, cy - 4), pt(n2, cy)); cv.wire(pt(*e), pt(n2 + 5, cy))
+    hang(cv, 'C309', n2 + 2, cy)
+    e = ser(cv, 'C311', n2 + 5, cy, 'LTX2')
+    e2 = ser(cv, 'L305', e[0] + 2, cy, 'LTX3'); cv.wire(pt(*e), pt(e[0] + 2, cy))
+    x7 = e2[0] + 2
+    hang(cv, 'C310', x7, cy, left=True)
+    sx = x7 + 9                    # switch centre
     cv.place('U302', sx * u, (cy + 2) * u, mirror=True, ref_at=((sx - 3.5) * u, (cy - 2.2) * u), val_at=((sx - 3.5) * u, (cy + 5.6) * u))
     cv.wire(pt(*e2), ('U302', 1))
-    # RX balun
+    # RX balun: C11 in series from the switch to RFI_P, L6 across the pins, C12 from RFI_N to ground
     ry = cy + 15
-    cv.wire(('U301', 21), pt(cx + 18, cy + 2), pt(cx + 18, ry), pt(cx + 20, ry))
+    cv.wire(('U301', 21), pt(cx + 18, cy + 2), pt(cx + 18, ry), pt(cx + 27, ry))
     cv.wire(('U301', 22), pt(cx + 23, cy + 1), pt(cx + 23, cy + 6))
     cv.two('L308', (cx + 19) * u, (cy + 6) * u, 'h', first='LORA_RFI_P').above = True
     cv.wire(pt(cx + 18, cy + 6), pt(cx + 19, cy + 6)); cv.wire(pt(cx + 22, cy + 6), pt(cx + 23, cy + 6))
     hang(cv, 'C313', cx + 23, cy + 6)
-    e = ser(cv, 'L307', cx + 20, ry, 'LORA_RFI_P')
-    hang(cv, 'L306', e[0] + 3, ry)
-    e2 = ser(cv, 'C312', e[0] + 6, ry, 'LRX1')
-    cv.wire(pt(*e), pt(e[0] + 6, ry))
+    e2 = ser(cv, 'C312', cx + 27, ry, 'LORA_RFI_P')
+    hang(cv, 'C321', e2[0] + 3, ry)
     cv.wire(pt(*e2), pt(sx - 7, ry), pt(sx - 7, cy + 1), ('U302', 3))
     # antenna side
     e = ser(cv, 'C316', sx + 7, cy, 'LORA_SW_ANT')
     cv.wire(('U302', 5), pt(sx + 7, cy))
     x = e[0] + 2
     hang(cv, 'C317', x, cy)
-    e2 = ser(cv, 'L309', x + 7, cy, 'LANT1')
-    cv.wire(pt(*e), pt(x + 7, cy))
+    e2 = ser(cv, 'L309', x + 4, cy, 'LANT1')
+    cv.wire(pt(*e), pt(x + 4, cy))
     x = e2[0] + 2
     hang(cv, 'C318', x, cy)
-    jx = x + 9
+    jx = x + 6
     cv.place('J301', jx * u, cy * u, ref_at=((jx - 1) * u, (cy - 2.5) * u), val_at=((jx + 1.5) * u, (cy + 0.5) * u))
     cv.wire(pt(*e2), ('J301', 1))
     # switch control and supply
@@ -416,8 +442,8 @@ def lora(cv):
 
     cv.box('Notes',
            '3.3 V TCXO, always on, fed from the LoRa rail through R305/C305. Output to XTA through 220 ohm and 10 pF. XTB open. Firmware: do not enable DIO3 TCXO control.\n'
-           'REF = value and exact topology from Semtech reference design PCB_E428V03A (SX1262, 902-928 MHz). NOT YET FILLED IN.\n'
-           'CHECK U302: which of RF1/RF2 is selected when CTRL is high. DIO2 (LORA_TXEN) is high during transmit.', w=270)
+           'RF circuit copied part for part from the Semtech SX1262 application schematic (reference design PCB_E428V03A). Values are from the Semtech SX1262MB1CAS 915 MHz parts list (BOM V1a).\n'
+           'Semtech fits 0402 RF parts. These are 0603 so they can be changed by hand: confirm the match and harmonics on the VNA. DIO2 (LORA_TXEN) is high during transmit and selects RF1.', w=270)
 lora.tree = ('col', [0, ('row', [1, 'TB'])])
 
 
@@ -429,6 +455,7 @@ def network(cv):
     cv.place('J401', x * u, y * u)
     cv.wire(('J401', 'A4'), pt(x + 23, y - 6))
     cv.wire(pt(x + 9, y - 6), pt(x + 9, y - 7)); cv.power('VBUS', pt(x + 9, y - 7))
+    cv.flag(pt(x + 13, y - 6))
     hang(cv, 'C402', x + 17, y - 6, 'VBUS')
     tp(cv, 'TP401', x + 23, y - 6)
     e = ser(cv, 'R401', x + 8, y - 4, 'USB_CC1'); cv.wire(('J401', 'A5'), pt(x + 8, y - 4))
@@ -456,12 +483,12 @@ def network(cv):
     cv.wire(pt(cx - 1, cy - 16), pt(cx - 7, cy - 16))
     hang(cv, 'C409', cx - 7, cy - 16, '+3V3', left=True)
     # analog supply rail
-    A = cy - 31
-    cv.wire(('U402', 4), pt(cx + 1, A), pt(cx + 44, A))
+    A = cy - 33
+    cv.wire(('U402', 4), pt(cx + 1, A), pt(cx + 51, A))
     xx = cx + 5
     for c in ['C403', 'C404', 'C405', 'C406', 'C407', 'C408']:
         hang(cv, c, xx, A); xx += 5
-    e = ser(cv, 'FB401', cx + 44, A, 'ETH_AVDD')
+    e = ser(cv, 'FB401', cx + 51, A, 'ETH_AVDD')
     cv.wire(pt(*e), pt(e[0] + 3, A), pt(e[0] + 3, A - 1)); cv.power('+3V3', pt(e[0] + 3, A - 1))
     cv.flag(pt(cx + 3, A))
     # PMODE pull-ups
@@ -490,36 +517,36 @@ def network(cv):
     cv.wire(('U402', 20), pt(cx + 19, cy + 9)); hang(cv, 'C410', cx + 19, cy + 9)
     cv.wire(('U402', 22), pt(cx + 12, cy + 10)); hang(cv, 'C411', cx + 12, cy + 10)
     # TX pair and centre tap. Rows are five squares apart so each resistor has a square of wire at both ends.
-    yP, yT, yN = cy - 22, cy - 17, cy - 12       # TXP row, TCT row, TXN row
-    rP, rN = cy - 9, cy + 1                      # RX rows
-    JX = cx + 56                                # jack pin column
+    yP, yT, yN = cy - 25, cy - 20, cy - 15       # TXP row, TCT row, TXN row
+    rP, rN = cy - 12, cy + 1                      # RX rows
+    JX = cx + 57                                # jack pin column
     jy = yP + 3                                 # jack centre row: TD+ jy-3, TCT jy-2, TD- jy-1, RD+ jy, RCT jy+1, RD- jy+2
     cv.place('J403', (JX + 8) * u, jy * u)
-    xa_, xb_, xc_, xe_, xd_ = JX - 13, JX - 11, JX - 9, JX - 7, JX - 3
+    xb_, xc_, xe_, xd_ = JX - 9, JX - 7, JX - 5, JX - 3
     cv.wire(('U402', 2), pt(cx + 8, cy - 9), pt(cx + 8, yP), ('J403', 1))
     cv.wire(('U402', 1), pt(cx + 10, cy - 10), pt(cx + 10, yN))
     cv.wire(pt(cx + 10, yN), pt(xb_, yN), pt(xb_, jy - 1), ('J403', 2))
-    xt = cx + 20
-    cv.two('R411', xt * u, yP * u, 'v', first='ETH_TXP')
-    hang(cv, 'R412', xt + 4, yT, 'ETH_TCT')
-    cv.wire(pt(xt, yT), pt(xa_, yT), pt(xa_, jy - 2), ('J403', 4))
-    e = ser(cv, 'C414', xt - 2, yT, 'ETH_TCT', -1); cv.wire(pt(xt - 2, yT), pt(xt, yT))
-    # R413 from the analog rail down to the centre tap
-    xr = cx + 38
-    hang(cv, 'R413', xr, A, 'ETH_AVDD', left=True)
-    cv.wire(pt(xr, A + 5), pt(xr, yT))
-    # RX
-    cv.wire(('U402', 6), pt(cx + 12, cy - 6), pt(cx + 12, rP), pt(cx + 22, rP))
-    cv.wire(('U402', 5), pt(cx + 14, cy - 7), pt(cx + 14, rN), pt(cx + 22, rN))
-    cv.two('R416', (cx + 18) * u, rP * u, 'v', first='ETH_RXP'); cv.wire(pt(cx + 18, rP + 5), pt(cx + 18, rN))
-    e1 = ser(cv, 'C415', cx + 22, rP, 'ETH_RXP'); e2 = ser(cv, 'C416', cx + 22, rN, 'ETH_RXN')
+    # TX: 49.9 ohm from each line up to the analog rail, centre tap fed through R413 with C414 to ground
+    xn, xt, xr = cx + 35, cx + 40, cx + 45
+    cv.wire(pt(xn, A), pt(xn, yP - 6)); hang(cv, 'R412', xn, yP - 6, 'ETH_AVDD'); cv.wire(pt(xn, yP - 1), pt(xn, yN))
+    rise(cv, 'R411', xt, yP, 'ETH_TXP'); cv.wire(pt(xt, yP - 5), pt(xt, A))
+    hang(cv, 'R413', xr, A, 'ETH_AVDD')
+    cv.wire(pt(xr, A + 5), pt(xr, yT), pt(xr - 3, yT)); cv.wire(('J403', 4), pt(xr, jy - 2))
+    e = ser(cv, 'C414', xr - 3, yT, 'ETH_TCT', -1); cv.placed['C414'].above = True
+    cv.wire(pt(*e), pt(e[0] - 1, yT), pt(e[0] - 1, yT + 1)); cv.power('GND', pt(e[0] - 1, yT + 1))
+    # RX: 82 ohm from each pin to the RX centre tap node, 6.8 nF in series to the jack
+    cv.wire(('U402', 6), pt(cx + 12, cy - 6), pt(cx + 12, rP), pt(cx + 30, rP))
+    cv.wire(('U402', 5), pt(cx + 14, cy - 7), pt(cx + 14, rN), pt(cx + 30, rN))
+    xq = cx + 24
+    cv.two('R414', xq * u, rP * u, 'v', first='ETH_RXP'); hang(cv, 'R415', xq, rP + 8, 'ETH_RCT')
+    cv.wire(pt(xq, rP + 5), pt(xq, rP + 8))
+    e1 = ser(cv, 'C415', cx + 30, rP, 'ETH_RXP'); e2 = ser(cv, 'C416', cx + 30, rN, 'ETH_RXN')
     cv.placed['C416'].above = True
-    xq = cx + 30
-    cv.two('R414', xq * u, rP * u, 'v', first='ETH_RXP_J'); hang(cv, 'R415', xq, rP + 5, 'ETH_RXCM')
-    e = ser(cv, 'C417', xq + 3, rP + 5, 'ETH_RXCM'); cv.wire(pt(xq, rP + 5), pt(xq + 3, rP + 5))
+    cv.wire(pt(xq, rP + 6), pt(xe_, rP + 6), pt(xe_, jy + 1), ('J403', 5))
+    cv.wire(pt(xq, rP + 7), pt(xq - 2, rP + 7)); e = ser(cv, 'C417', xq - 2, rP + 7, 'ETH_RCT', -1)
+    cv.wire(pt(*e), pt(e[0] - 1, rP + 7), pt(e[0] - 1, rP + 8)); cv.power('GND', pt(e[0] - 1, rP + 8))
     cv.wire(pt(*e1), pt(xc_, rP), pt(xc_, jy), ('J403', 3))
     cv.wire(pt(*e2), pt(xd_, rN), pt(xd_, jy + 2), ('J403', 6))
-    cv.wire(('J403', 5), pt(xe_, jy + 1), pt(xe_, jy + 5)); hang(cv, 'C418', xe_, jy + 5)
     # chassis
     c8, csh = cv.P('J403', 8), cv.P('J403', 'SH')
     yc = jy + 6
@@ -548,7 +575,7 @@ def network(cv):
 
     cv.box('Ethernet notes',
            'PMODE all high = auto-negotiation. Reset tied to the system EN net. TX and RX pairs routed as 100 ohm differential.\n'
-           'REF = values from the WIZnet W5500 reference schematic for a jack with centre taps. NOT YET FILLED IN. CHECK every other value against it too.\n'
+           'Line network values and wiring are from the WIZnet W5500 reference schematic (external magnetics, v1.1).\n'
            'CHECK J403 LED pin order (9/10 green, 11/12 yellow) against the HR911105A datasheet.', w=100)
 network.tree = ('col', [('row', [1, 2]), ('row', [0, ('col', [3, ('row', [4, 'TB'])])])])
 
@@ -603,11 +630,13 @@ def buses(cv):
     cv.wire(pt(cx - 8, cy + 2), pt(cx - 8, cy + 6)); cv.power('GND', pt(cx - 8, cy + 6))
     # isolated supply
     V = cy - 21
-    cv.wire(('U502', 12), pt(cx + 7, cy - 6), pt(cx + 7, V - 1)); cv.wire(('U502', 19), pt(cx + 7, cy - 5), pt(cx + 7, cy - 6))
+    cv.wire(('U502', 12), pt(cx + 7, cy - 6), pt(cx + 7, V)); cv.wire(('U502', 19), pt(cx + 7, cy - 5), pt(cx + 7, cy - 6))
     xx = cx + 11
     for c in ['C507', 'C509', 'C508', 'C506']:
         hang(cv, c, xx, V, 'VISO'); xx += 5
-    cv.wire(pt(cx + 7, V), pt(xx - 5, V)); cv.power('VISO', pt(cx + 7, V - 1))
+    stack(cv, ['R509', 'D504'], cx + 1, V, 'VISO')
+    cv.wire(pt(cx + 1, V), pt(cx + 7, V)); cv.wire(pt(cx + 7, V), pt(xx - 5, V))
+    cv.wire(pt(cx + 1, V), pt(cx + 1, V - 1)); cv.power('VISO', pt(cx + 1, V - 1))
     for pin in (11, 14, 16, 20):
         cv.wire(('U502', pin), (pt(cx + 8, 0)[0], cv.P('U502', pin)[1]))
     cv.wire(pt(cx + 8, cy + 2), pt(cx + 8, cy + 7)); cv.power('ISO_GND', pt(cx + 8, cy + 7))
@@ -699,12 +728,36 @@ def expansion(cv):
     cv.place('J603', 134 * u, 22 * u)
     cv.place('J604', 142 * u, 38 * u)
 
+    cv.box('Bus activity LEDs (buffered from the 3.3 V logic lines)',
+           'The lines idle high. Each LED lights while its line is low, so brightness follows traffic. RS-232 is UART0: its LEDs also show the boot messages.')
+    for n in (1, 2, 3):
+        ux, uy = 30 + (n - 1) * 48, 130
+        U, Cc = f'U60{n}', f'C60{n + 2}'
+        cv.place(U, ux * u, uy * u)
+        for pin in (1, 3):
+            p = cv.P(U, pin); x, y = p[0] / u, p[1] / u
+            cv.wire(p, pt(x - 2, y)); lab(cv, cv.parts[U].nets[str(pin)], x - 2, y, 'left')
+        for pin, r, d in ((6, f'R6{4 + 2 * n:02d}', f'D6{2 * n - 1:02d}'), (4, f'R6{5 + 2 * n:02d}', f'D6{2 * n:02d}')):
+            p = cv.P(U, pin); x, y = p[0] / u, p[1] / u
+            net = cv.parts[U].nets[str(pin)]
+            cv.wire(p, pt(x + 2, y))
+            e = ser(cv, r, x + 2, y, net)
+            cv.wire(pt(*e), pt(e[0] + 4, y))
+            e = ser(cv, d, e[0] + 4, y, net + '_A')
+            cv.wire(pt(*e), pt(e[0] + 3, y), pt(e[0] + 3, y + 1)); cv.power('GND', pt(e[0] + 3, y + 1))
+        p = cv.P(U, 5); x, y = p[0] / u, p[1] / u
+        cv.wire(p, pt(x - 10, y)); cv.wire(pt(x - 2, y), pt(x - 2, y - 1)); cv.power('+3V3', pt(x - 2, y - 1))
+        e = ser(cv, Cc, x - 10, y, '+3V3', -1); cv.placed[Cc].above = True
+        cv.wire(pt(*e), pt(e[0] - 1, y), pt(e[0] - 1, y + 1)); cv.power('GND', pt(e[0] - 1, y + 1))
+        p = cv.P(U, 2); x, y = p[0] / u, p[1] / u
+        cv.wire(p, pt(x + 2, y), pt(x + 2, y + 1)); cv.power('GND', pt(x + 2, y + 1))
+
     cv.box('Bottom-side pogo pads (bring-up fixture)')
     testpoints(cv, 10, 64, ['TP611', 'TP612', 'TP613', 'TP614', 'TP615'])
     testpoints(cv, 10, 76, ['TP616', 'TP617', 'TP618', 'TP619', 'TP620'])
     cv.box('Probe points')
     testpoints(cv, 10, 90, ['TP601', 'TP602'])
-expansion.tree = ('col', [('row', [0, 1, 2]), ('row', [3, ('col', [4, 'TB'])])])
+expansion.tree = ('col', [('row', [0, 1, 2]), 3, ('row', [4, ('col', [5, 'TB'])])])
 
 
 # ============================================================== Coupon
@@ -718,6 +771,6 @@ def coupon(cv):
         cv.place(b, (x + 28) * u, y * u, ref_at=((x + 27) * u, (y - 2.5) * u), val_at=((x + 5) * u, (y + 1.6) * u))
         cv.placed[b].hide_value = True
         cv.wire((a, 1), (b, 1))
-    cv.box('Notes', 'Geometry in docs/stackup.md. Fit SMA connectors only on the lines being measured.', w=150)
+    cv.box('Notes', 'Geometry in docs/stackup.md. Fit SMA connectors only on the lines being measured.\nExcluded from the main board: the coupon is its own board in hardware/coupon.', w=150)
 coupon.paper = 'A4'
 coupon.tree = ('col', [0, ('row', [1, 'TB'])])
